@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../repositories/completed_session_repository.dart';
 import '../repositories/training_plan_repository.dart';
+import 'sports_page_layout.dart';
 import 'training_history_screen.dart';
 import 'training_plan.dart';
 
@@ -17,6 +18,13 @@ class SessionTrackerScreen extends StatefulWidget {
 }
 
 class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
+  static const _navy = Color(0xFF101D36);
+  static const _blue = Color(0xFF1763D6);
+  static const _darkBlue = Color(0xFF1046A2);
+  static const _lightBlue = Color(0xFFEAF2FF);
+  static const _border = Color(0xFFD6E3F3);
+  static const _muted = Color(0xFF475569);
+
   final _sessionRepository = CompletedSessionRepository();
   final _planRepository = TrainingPlanRepository();
   final _stopwatch = Stopwatch();
@@ -38,7 +46,9 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
   }
 
   void _selectDrill(String drill) {
-    if (_selectedDrill == drill || _completedSeconds.containsKey(drill)) {
+    if (_saving ||
+        _selectedDrill == drill ||
+        _completedSeconds.containsKey(drill)) {
       return;
     }
 
@@ -104,11 +114,10 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
     }
 
     setState(() => _saving = true);
-
     final plan = widget.plan;
 
     try {
-      // If marking the plan failed, retry only that step.
+      // Retry only the plan update if History was already saved.
       if (!_historySaved) {
         await _sessionRepository.saveSession(
           sport: plan.sport,
@@ -149,75 +158,157 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
     super.dispose();
   }
 
+  Widget _buildDrillTile(String name, int plannedMinutes) {
+    final recordedSeconds = _completedSeconds[name];
+    final isSelected = _selectedDrill == name;
+    final corners = BorderRadius.circular(14);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: isSelected ? _lightBlue : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: corners,
+          side: BorderSide(color: isSelected ? _blue : _border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          leading: Icon(
+            recordedSeconds != null
+                ? Icons.check_circle
+                : isSelected
+                ? Icons.radio_button_checked
+                : Icons.radio_button_unchecked,
+            color: recordedSeconds != null || isSelected ? _blue : _muted,
+          ),
+          title: Text(
+            name,
+            style: const TextStyle(
+              color: _navy,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          subtitle: Text(
+            recordedSeconds == null
+                ? '$plannedMinutes min planned'
+                : '$plannedMinutes min planned · $recordedSeconds sec completed',
+            style: const TextStyle(color: _muted),
+          ),
+          selected: isSelected,
+          onTap: _saving || recordedSeconds != null
+              ? null
+              : () => _selectDrill(name),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final drills = widget.plan.minutesByDrill;
     final totalSeconds = _stopwatch.elapsed.inSeconds;
     final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
     final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
     final allDrillsCompleted =
-        _selectedDrill == null && _completedSeconds.isNotEmpty;
+        drills.isNotEmpty && _completedSeconds.length == drills.length;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Session Tracker')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(widget.plan.sport),
-          for (final drill in widget.plan.minutesByDrill.entries)
-            ListTile(
-              title: Text(drill.key),
-              subtitle: Text(
-                _completedSeconds.containsKey(drill.key)
-                    ? '${drill.value} min planned · '
-                    '${_completedSeconds[drill.key]} sec completed'
-                    : '${drill.value} min planned',
-              ),
-              selected: _selectedDrill == drill.key,
-              onTap: _saving ? null : () => _selectDrill(drill.key),
-            ),
-          const SizedBox(height: 16),
-          Text(
-            _selectedDrill ??
-                (allDrillsCompleted
-                    ? 'All drills completed'
-                    : 'Tap a drill to select it'),
+    final outlinedStyle = OutlinedButton.styleFrom(
+      foregroundColor: _darkBlue,
+      minimumSize: const Size(0, 44),
+    );
+
+    return SportsPageLayout(
+      title: 'Session Tracker',
+      imagePath: 'assets/images/dashboard_sports.png',
+      children: [
+        Text(
+          widget.plan.sport,
+          style: const TextStyle(
+            color: _darkBlue,
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
           ),
-          Text(
-            '$minutes:$seconds',
-            style: const TextStyle(fontSize: 32),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '${_completedSeconds.length} of ${drills.length} drills completed',
+          style: const TextStyle(color: _muted),
+        ),
+        const SizedBox(height: 16),
+        for (final drill in drills.entries)
+          _buildDrillTile(drill.key, drill.value),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: _lightBlue,
+            borderRadius: BorderRadius.circular(16),
           ),
-          Wrap(
-            spacing: 8,
+          child: Column(
             children: [
-              ElevatedButton(
-                onPressed: _selectedDrill == null || _stopwatch.isRunning
-                    ? null
-                    : _startTimer,
+              const Icon(Icons.timer_outlined, color: _blue),
+              const SizedBox(height: 8),
+              Text(
+                _selectedDrill ??
+                    (allDrillsCompleted
+                        ? 'All drills completed'
+                        : 'No drills in this plan'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: _darkBlue,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (!allDrillsCompleted && drills.isNotEmpty)
+                Text(
+                  '$minutes:$seconds',
+                  style: const TextStyle(
+                    color: _navy,
+                    fontSize: 40,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (_selectedDrill != null) ...[
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                onPressed: _stopwatch.isRunning ? null : _startTimer,
                 child: const Text('Start'),
               ),
-              if (allDrillsCompleted)
-                ElevatedButton(
-                  onPressed: _saving ? null : _saveSession,
-                  child: Text(_saving ? 'Saving…' : 'Save Session'),
-                ),
               OutlinedButton(
+                style: outlinedStyle,
                 onPressed: _stopwatch.isRunning ? _pauseTimer : null,
                 child: const Text('Pause'),
               ),
               OutlinedButton(
-                onPressed: _selectedDrill == null ? null : _resetTimer,
+                style: outlinedStyle,
+                onPressed: _resetTimer,
                 child: const Text('Reset'),
-              ),
-              ElevatedButton(
-                onPressed: _selectedDrill != null && totalSeconds > 0
-                    ? _completeDrill
-                    : null,
-                child: const Text('Complete Drill'),
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          FilledButton.tonal(
+            onPressed: totalSeconds > 0 ? _completeDrill : null,
+            child: const Text('Complete Drill'),
+          ),
         ],
-      ),
+        if (allDrillsCompleted) ...[
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _saving ? null : _saveSession,
+            child: Text(_saving ? 'Saving…' : 'Save Session'),
+          ),
+        ],
+      ],
     );
   }
 }

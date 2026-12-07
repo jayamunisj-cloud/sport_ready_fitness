@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import 'find_doctor_screen.dart';
+import 'sports_page_layout.dart';
 
 class InjuryJournalScreen extends StatefulWidget {
   final String drillName;
@@ -11,48 +13,69 @@ class InjuryJournalScreen extends StatefulWidget {
 }
 
 class _InjuryJournalScreenState extends State<InjuryJournalScreen> {
-  final Set<String> selectedAreas = {};
-  final noteController = TextEditingController();
+  static const _navy = Color(0xFF101D36);
+  static const _blue = Color(0xFF1763D6);
+  static const _darkBlue = Color(0xFF1046A2);
+  static const _lightBlue = Color(0xFFEAF2FF);
+  static const _border = Color(0xFFD6E3F3);
+
+  final Set<String> _selectedAreas = {};
+  final _noteController = TextEditingController();
 
   @override
   void dispose() {
-    noteController.dispose();
+    _noteController.dispose();
     super.dispose();
   }
 
-  void saveNote() {
-    final text = noteController.text.trim();
+  void _saveNote() {
+    final text = _noteController.text.trim();
 
-    if (selectedAreas.isEmpty || text.isEmpty) {
-      final message = selectedAreas.isEmpty
+    if (_selectedAreas.isEmpty || text.isEmpty) {
+      final message = _selectedAreas.isEmpty
           ? 'Select at least one body area.'
           : 'Enter an injury note.';
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
       return;
     }
 
-    Navigator.pop(context, '${selectedAreas.join(', ')}: $text');
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).pop<String>(
+      '${_selectedAreas.join(', ')}: $text',
+    );
   }
 
-  Widget bodyMarker(String area, double left, double top) {
+  void _openDoctorPage() {
+    FocusScope.of(context).unfocus();
+
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const FindDoctorScreen(),
+      ),
+    );
+  }
+
+  Widget _bodyMarker(String area, double left, double top) {
+    final isSelected = _selectedAreas.contains(area);
+
     return Positioned(
       left: left,
       top: top,
       child: IconButton(
         tooltip: area,
-        icon: Icon(
-          selectedAreas.contains(area) ? Icons.check_circle : Icons.add_circle,
-        ),
-        color: Theme.of(context).colorScheme.primary,
+        isSelected: isSelected,
+        color: _blue,
+        icon: const Icon(Icons.add_circle),
+        selectedIcon: const Icon(Icons.check_circle),
         onPressed: () {
           setState(() {
-            if (selectedAreas.contains(area)) {
-              selectedAreas.remove(area);
+            if (isSelected) {
+              _selectedAreas.remove(area);
             } else {
-              selectedAreas.add(area);
+              _selectedAreas.add(area);
             }
           });
         },
@@ -62,63 +85,112 @@ class _InjuryJournalScreenState extends State<InjuryJournalScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Injury Journal')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(widget.drillName),
-          const SizedBox(height: 12),
-          const Text('Tap markers to select body areas'),
-          Center(
-            child: SizedBox(
-              width: 220,
-              height: 220,
-              child: Stack(
-                children: [
-                  const Center(
-                    child: Icon(
-                      Icons.accessibility_new,
-                      size: 200,
-                      color: Colors.grey,
+    return SportsPageLayout(
+      title: 'Injury Journal',
+      imagePath: 'assets/images/Find_a_doctor.jpg',
+      children: [
+        Text(
+          widget.drillName,
+          style: const TextStyle(
+            color: _darkBlue,
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Tap a marker to select a body area.',
+          style: TextStyle(color: _navy),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: _lightBlue,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _border),
+          ),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(
+                width: 220,
+                height: 220,
+                child: Stack(
+                  children: [
+                    const Center(
+                      child: Icon(
+                        Icons.accessibility_new,
+                        size: 200,
+                        color: Color(0xFF94A3B8),
+                      ),
                     ),
-                  ),
-                  bodyMarker('Right shoulder', 58, 65),
-                  bodyMarker('Left shoulder', 114, 65),
-                  bodyMarker('Right knee', 59, 137),
-                  bodyMarker('Left knee', 113, 137),
-                ],
+                    _bodyMarker('Right shoulder', 58, 65),
+                    _bodyMarker('Left shoulder', 114, 65),
+                    _bodyMarker('Right knee', 59, 137),
+                    _bodyMarker('Left knee', 113, 137),
+                  ],
+                ),
               ),
             ),
           ),
-          Text(
-            selectedAreas.isEmpty
-                ? 'No body areas selected'
-                : selectedAreas.join(', '),
-          ),
-          TextField(
-            controller: noteController,
-            maxLines: 3,
-            decoration: const InputDecoration(labelText: 'Injury note'),
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton(
-            onPressed: saveNote,
-            child: const Text('Save Note'),
-          ),
-          OutlinedButton(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const FindDoctorScreen(),
+        ),
+        const SizedBox(height: 12),
+        if (_selectedAreas.isEmpty)
+          const Text(
+            'No body areas selected',
+            style: TextStyle(color: Color(0xFF475569)),
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final area in _selectedAreas)
+                Chip(
+                  label: Text(area),
+                  labelStyle: const TextStyle(color: _darkBlue),
+                  backgroundColor: _lightBlue,
+                  side: const BorderSide(color: _border),
                 ),
-              );
-            },
-            child: const Text('Find a Doctor'),
+            ],
           ),
-        ],
-      ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _noteController,
+          minLines: 3,
+          maxLines: 5,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+            labelText: 'Injury note',
+            alignLabelWithHint: true,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: _blue,
+            foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(48),
+          ),
+          onPressed: _saveNote,
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('Save Note'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _darkBlue,
+            minimumSize: const Size.fromHeight(48),
+          ),
+          onPressed: _openDoctorPage,
+          icon: const Icon(Icons.medical_services_outlined),
+          label: const Text('Find a Doctor'),
+        ),
+      ],
     );
   }
 }

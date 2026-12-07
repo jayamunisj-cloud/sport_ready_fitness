@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../models/training_account.dart';
 import '../models/training_history_screen.dart';
 
 class CompletedSessionRepository {
@@ -24,7 +25,7 @@ class CompletedSessionRepository {
 
     return openDatabase(
       '$folder/sportready_sessions.db',
-      version: 2,
+      version: 3,
       onConfigure: (database) async {
         await database.execute('PRAGMA foreign_keys = ON');
       },
@@ -34,7 +35,8 @@ class CompletedSessionRepository {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             sport TEXT NOT NULL,
             completed_at TEXT NOT NULL,
-            seconds_by_drill TEXT NOT NULL
+            seconds_by_drill TEXT NOT NULL,
+            account_id TEXT
           )
         ''');
         await _createNotesTable(database);
@@ -42,6 +44,12 @@ class CompletedSessionRepository {
       onUpgrade: (database, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createNotesTable(database);
+        }
+
+        if (oldVersion < 3) {
+          await database.execute('''
+            ALTER TABLE $_table ADD COLUMN account_id TEXT
+          ''');
         }
       },
     );
@@ -60,12 +68,29 @@ class CompletedSessionRepository {
   }
 
   Future<void> loadSessions() async {
+    final account = TrainingAccount.requireCurrent();
     final database = await _database();
-    final sessionRows = await database.query(_table, orderBy: 'id');
-    final noteRows = await database.query('injury_notes');
+
+    final sessionRows = await database.query(
+      _table,
+      where: 'account_id = ?',
+      whereArgs: [account.id],
+      orderBy: 'id',
+    );
+
+    final noteRows = await database.rawQuery(
+      '''
+      SELECT n.session_id, n.drill_name, n.note
+      FROM injury_notes AS n
+      JOIN $_table AS s ON s.id = n.session_id
+      WHERE s.account_id = ?
+      ''',
+      [account.id],
+    );
+
+    if (!account.isCurrent) return;
 
     final notesBySession = <int, Map<String, String>>{};
-
     for (final row in noteRows) {
       final sessionId = row['session_id'] as int;
       final notes = notesBySession.putIfAbsent(sessionId, () => {});
@@ -95,17 +120,25 @@ class CompletedSessionRepository {
     required DateTime completedAt,
     required Map<String, int> secondsByDrill,
   }) async {
-    final database = await _database();
+    final account = TrainingAccount.requireCurrent();
     final drills = Map<String, int>.of(secondsByDrill);
+    final database = await _database();
+
+    if (!account.isCurrent) {
+      throw StateError('The signed-in account changed.');
+    }
 
     final id = await database.insert(_table, {
       'sport': sport,
       'completed_at': completedAt.toUtc().toIso8601String(),
       'seconds_by_drill': jsonEncode(drills),
+      'account_id': account.id,
     });
 
+    if (!account.isCurrent) return;
+
     completedSessions.add(
-      CompletedSession(sport, completedAt, drills, id: id),
+      CompletedSession(sport, completedAt.toLocal(), drills, id: id),
     );
   }
 
@@ -114,28 +147,49 @@ class CompletedSessionRepository {
       String drillName,
       String note,
       ) async {
+    final account = TrainingAccount.requireCurrent();
     final sessionId = session.id;
     final text = note.trim();
 
     if (sessionId == null) {
       throw StateError('This session has no saved ID.');
     }
+
     if (!session.secondsByDrill.containsKey(drillName) || text.isEmpty) {
       throw ArgumentError('Choose a drill and enter a note.');
     }
 
     final database = await _database();
 
-    await database.insert(
-      'injury_notes',
-      {
-        'session_id': sessionId,
-        'drill_name': drillName,
-        'note': text,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await database.transaction((transaction) async {
+      final ownedSessions = await transaction.query(
+        _table,
+        columns: ['id'],
+        where: 'id = ? AND account_id = ?',
+        whereArgs: [sessionId, account.id],
+        limit: 1,
+      );
 
+      if (!account.isCurrent) {
+        throw StateError('The signed-in account changed.');
+      }
+
+      if (ownedSessions.isEmpty) {
+        throw StateError('This session is unavailable for this account.');
+      }
+
+      await transaction.insert(
+        'injury_notes',
+        {
+          'session_id': sessionId,
+          'drill_name': drillName,
+          'note': text,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+
+    if (!account.isCurrent) return;
     session.notesByDrill[drillName] = text;
   }
 }

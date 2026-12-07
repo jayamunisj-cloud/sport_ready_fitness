@@ -2,23 +2,27 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../models/training_account.dart';
 import '../models/training_plan.dart';
 
 class TrainingPlanRepository {
   static const _table = 'training_plans';
+  static const _ownedPlan = 'id = ? AND account_id = ?';
 
   static final _planIds = Expando<int>('SQLite plan ID');
   static Future<Database>? _database;
-  static Future<void>? _loadingPlans;
 
-  List<TrainingPlan> get plans => List.unmodifiable(savedPlans);
+  List<TrainingPlan> get plans {
+    if (TrainingAccount.current == null) return const <TrainingPlan>[];
+    return List<TrainingPlan>.unmodifiable(savedPlans);
+  }
 
   Future<Database> _openDatabase() async {
     final directory = await getDatabasesPath();
 
     return openDatabase(
       '$directory/sportready_fitness.db',
-      version: 2,
+      version: 3,
       onCreate: (database, version) async {
         await database.execute('''
           CREATE TABLE $_table (
@@ -26,7 +30,8 @@ class TrainingPlanRepository {
             sport TEXT NOT NULL,
             practice_date TEXT NOT NULL,
             minutes_by_drill TEXT NOT NULL,
-            is_finished INTEGER NOT NULL DEFAULT 0
+            is_finished INTEGER NOT NULL DEFAULT 0,
+            account_id TEXT
           )
         ''');
       },
@@ -35,6 +40,13 @@ class TrainingPlanRepository {
           await database.execute('''
             ALTER TABLE $_table
             ADD COLUMN is_finished INTEGER NOT NULL DEFAULT 0
+          ''');
+        }
+
+        if (oldVersion < 3) {
+          await database.execute('''
+            ALTER TABLE $_table
+            ADD COLUMN account_id TEXT
           ''');
         }
       },
@@ -53,19 +65,18 @@ class TrainingPlanRepository {
   }
 
   Future<void> loadPlans() async {
-    final loading = _loadingPlans ??= _readPlans();
-
-    try {
-      await loading;
-    } catch (_) {
-      if (identical(_loadingPlans, loading)) _loadingPlans = null;
-      rethrow;
-    }
-  }
-
-  Future<void> _readPlans() async {
+    final account = TrainingAccount.requireCurrent();
     final database = await _getDatabase();
-    final rows = await database.query(_table, orderBy: 'id');
+
+    final rows = await database.query(
+      _table,
+      where: 'account_id = ?',
+      whereArgs: [account.id],
+      orderBy: 'id',
+    );
+
+    if (!account.isCurrent) return;
+
     final loadedPlans = <TrainingPlan>[];
     final loadedFinishedPlans = <TrainingPlan>[];
 
@@ -95,19 +106,28 @@ class TrainingPlanRepository {
   }
 
   Future<bool> save(TrainingPlan plan, {TrainingPlan? editingPlan}) async {
-    await loadPlans();
+    final account = TrainingAccount.requireCurrent();
     final database = await _getDatabase();
 
-    final values = {
+    if (!account.isCurrent) return false;
+
+    final values = <String, Object?>{
       'sport': plan.sport,
       'practice_date': plan.date.toIso8601String(),
       'minutes_by_drill': jsonEncode(plan.minutesByDrill),
     };
 
     if (editingPlan == null) {
-      final id = await database.insert(_table, values);
-      _planIds[plan] = id;
-      savedPlans.add(plan);
+      final id = await database.insert(
+        _table,
+        {...values, 'account_id': account.id},
+      );
+
+      if (account.isCurrent) {
+        _planIds[plan] = id;
+        savedPlans.add(plan);
+      }
+
       return true;
     }
 
@@ -117,11 +137,12 @@ class TrainingPlanRepository {
     final updatedRows = await database.update(
       _table,
       values,
-      where: 'id = ?',
-      whereArgs: [id],
+      where: _ownedPlan,
+      whereArgs: [id, account.id],
     );
 
     if (updatedRows == 0) return false;
+    if (!account.isCurrent) return true;
 
     final index = savedPlans.indexWhere((saved) => _planIds[saved] == id);
     if (index != -1) {
@@ -138,7 +159,7 @@ class TrainingPlanRepository {
   }
 
   Future<void> markFinished(TrainingPlan plan) async {
-    await loadPlans();
+    final account = TrainingAccount.requireCurrent();
     final id = _planIds[plan];
 
     if (id == null) {
@@ -146,16 +167,23 @@ class TrainingPlanRepository {
     }
 
     final database = await _getDatabase();
+
+    if (!account.isCurrent) {
+      throw StateError('The signed-in account changed.');
+    }
+
     final updatedRows = await database.update(
       _table,
       {'is_finished': 1},
-      where: 'id = ?',
-      whereArgs: [id],
+      where: _ownedPlan,
+      whereArgs: [id, account.id],
     );
 
     if (updatedRows == 0) {
       throw StateError('This training plan is no longer available.');
     }
+
+    if (!account.isCurrent) return;
 
     final index = savedPlans.indexWhere((saved) => _planIds[saved] == id);
     if (index != -1) {
@@ -167,12 +195,30 @@ class TrainingPlanRepository {
   }
 
   Future<void> delete(TrainingPlan plan) async {
-    await loadPlans();
+    final account = TrainingAccount.requireCurrent();
     final id = _planIds[plan];
-    if (id == null || !savedPlans.contains(plan)) return;
+
+    if (id == null || !savedPlans.contains(plan)) {
+      throw StateError('This training plan is no longer available.');
+    }
 
     final database = await _getDatabase();
-    await database.delete(_table, where: 'id = ?', whereArgs: [id]);
+
+    if (!account.isCurrent) {
+      throw StateError('The signed-in account changed.');
+    }
+
+    final deletedRows = await database.delete(
+      _table,
+      where: _ownedPlan,
+      whereArgs: [id, account.id],
+    );
+
+    if (deletedRows == 0) {
+      throw StateError('This training plan is no longer available.');
+    }
+
+    if (!account.isCurrent) return;
 
     savedPlans.removeWhere((saved) => _planIds[saved] == id);
     finishedPlans.removeWhere((finished) => _planIds[finished] == id);
