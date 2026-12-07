@@ -1,17 +1,27 @@
-# sport_ready_fitness
+# SportReady Fitness
 
-A new Flutter project.
+SportReady Fitness is an offline Android app built with Flutter and Dart. It helps athletes plan practices, time drills, and record injury notes.
 
-## Getting Started
+## Features
 
-This project is a starting point for a Flutter application.
+- Create, edit, and delete training plans.
+- Time drills and review completed sessions in Training History.
+- Save an injury note against a specific drill in a completed session.
+- View upcoming practices and training totals on the Dashboard.
+- Browse demo doctor profiles by city and specialty.
 
-A few resources to get you started if this is your first Flutter project:
+## Offline storage
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+The app uses SQLite on the Android device to store accounts, training plans,
+completed sessions, and injury notes. The Dart API was tested separately.
+The Flutter app runs with the API server stopped.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Run the app
+
+Open the project in Android Studio and select an Android emulator or device.
+From the project folder, run:
+
+```powershell
+flutter pub get
+flutter run
+```
