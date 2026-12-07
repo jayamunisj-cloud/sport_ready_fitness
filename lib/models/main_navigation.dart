@@ -17,6 +17,14 @@ class MainNavigation extends StatefulWidget {
 class _MainNavigationState extends State<MainNavigation> {
   int selectedTab = 0;
 
+  void _selectTab(int index) {
+    if (selectedTab == index) return;
+
+    setState(() {
+      selectedTab = index;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -26,7 +34,10 @@ class _MainNavigationState extends State<MainNavigation> {
           DashboardScreen(),
           const TrainingPlannerScreen(),
           TrainingHistoryScreen(),
-          ProfileScreen(initialProfile: widget.initialProfile),
+          ProfileScreen(
+            initialProfile: widget.initialProfile,
+            onBack: () => _selectTab(0),
+          ),
         ],
       ),
       bottomNavigationBar: NavigationBarTheme(
@@ -40,11 +51,7 @@ class _MainNavigationState extends State<MainNavigation> {
         child: NavigationBar(
           height: 64,
           selectedIndex: selectedTab,
-          onDestinationSelected: (index) {
-            setState(() {
-              selectedTab = index;
-            });
-          },
+          onDestinationSelected: _selectTab,
           destinations: const [
             NavigationDestination(
               icon: Icon(Icons.home_outlined),

@@ -68,10 +68,51 @@ Future<void> _showAccountPopup(
   );
 }
 
+class _AccountBackground extends StatelessWidget {
+  final Widget child;
+  final bool showImage;
+
+  const _AccountBackground({
+    required this.child,
+    this.showImage = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (!showImage) return child;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset(
+          'assets/images/welcome_runner.jpg',
+          fit: BoxFit.cover,
+          excludeFromSemantics: true,
+        ),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xB3101D36), Color(0xF2101D36)],
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
 class ProfileScreen extends StatefulWidget {
   final AthleteProfile? initialProfile;
+  final VoidCallback? onBack;
 
-  const ProfileScreen({super.key, this.initialProfile});
+  const ProfileScreen({
+    super.key,
+    this.initialProfile,
+    this.onBack,
+  });
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -109,8 +150,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(icon, color: profileBlue),
-      title: Text(label),
-      subtitle: Text(value),
+      title: Text(label, style: const TextStyle(color: _navy)),
+      subtitle: Text(
+        value,
+        style: const TextStyle(color: Color(0xFF475569)),
+      ),
     );
   }
 
@@ -129,145 +173,180 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ? 'Not provided'
         : MaterialLocalizations.of(context).formatCompactDate(birthDate);
 
-    return Scaffold(
+    final profileActionStyle = OutlinedButton.styleFrom(
       backgroundColor: profileBackground,
-      appBar: AppBar(
-        backgroundColor: profileBackground,
-        foregroundColor: profileBlue,
+      foregroundColor: _darkBlue,
+      side: const BorderSide(color: _fieldBorder),
+      minimumSize: const Size.fromHeight(48),
+      shape: const StadiumBorder(),
+    );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
       ),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [_darkBlue, profileBlue],
-                ),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.favorite_border, color: Colors.white, size: 30),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'My Profile',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Manage your account details',
-                          style: TextStyle(color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            const Center(
-              child: CircleAvatar(
-                radius: 34,
-                backgroundColor: profileBlue,
-                child: Icon(
-                  Icons.person_outline,
-                  color: Colors.white,
-                  size: 36,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              profile.fullName,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'SportReady Fitness Member',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 20),
-            Card(
-              margin: EdgeInsets.zero,
-              elevation: 0,
-              color: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: _fieldBorder),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      child: Scaffold(
+        backgroundColor: _navy,
+        body: _AccountBackground(
+          child: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 512),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                   children: [
-                    const Text(
-                      'Account Information',
-                      style: TextStyle(
-                        color: profileBlue,
-                        fontWeight: FontWeight.bold,
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: BackButton(
+                        color: Colors.white,
+                        onPressed: widget.onBack,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [_darkBlue, profileBlue],
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.favorite_border,
+                            color: Colors.white,
+                            size: 30,
+                          ),
+                          SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'My Profile',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                SizedBox(height: 4),
+                                Text(
+                                  'Manage your account details',
+                                  style: TextStyle(color: Colors.white),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    const Center(
+                      child: CircleAvatar(
+                        radius: 34,
+                        backgroundColor: profileBlue,
+                        foregroundColor: Colors.white,
+                        child: Icon(Icons.person_outline, size: 36),
                       ),
                     ),
                     const SizedBox(height: 8),
-                    _profileDetail(
-                      Icons.email_outlined,
-                      'Email Address',
-                      profile.email,
+                    Text(
+                      profile.fullName,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                    _profileDetail(
-                      Icons.phone_outlined,
-                      'Mobile Number',
-                      profile.mobile.isEmpty ? 'Not provided' : profile.mobile,
+                    const SizedBox(height: 4),
+                    const Text(
+                      'SportReady Fitness Member',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white),
                     ),
-                    _profileDetail(
-                      Icons.event_outlined,
-                      'Date of Birth',
-                      birthDateText,
+                    const SizedBox(height: 20),
+                    Card(
+                      margin: EdgeInsets.zero,
+                      elevation: 0,
+                      color: Colors.white,
+                      surfaceTintColor: Colors.transparent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: const BorderSide(color: _fieldBorder),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Account Information',
+                              style: TextStyle(
+                                color: _darkBlue,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            _profileDetail(
+                              Icons.email_outlined,
+                              'Email Address',
+                              profile.email,
+                            ),
+                            _profileDetail(
+                              Icons.phone_outlined,
+                              'Mobile Number',
+                              profile.mobile.isEmpty
+                                  ? 'Not provided'
+                                  : profile.mobile,
+                            ),
+                            _profileDetail(
+                              Icons.event_outlined,
+                              'Date of Birth',
+                              birthDateText,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton(
+                      style: profileActionStyle,
+                      onPressed: () => _editProfile(profile),
+                      child: const Text('Edit Profile'),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      style: profileActionStyle,
+                      onPressed: () => _showAccountPopup(
+                        context,
+                        'Change Password',
+                        'Password changes are currently unavailable.',
+                      ),
+                      child: const Text('Change Password'),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton(
+                      style: accountButtonStyle(),
+                      onPressed: () {
+                        Navigator.of(context).pushAndRemoveUntil(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const WelcomeScreen(),
+                          ),
+                              (_) => false,
+                        );
+                      },
+                      child: const Text('Log Out'),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(foregroundColor: profileBlue),
-              onPressed: () => _editProfile(profile),
-              child: const Text('Edit Profile'),
-            ),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(foregroundColor: profileBlue),
-              onPressed: () => _showAccountPopup(
-                context,
-                'Change Password',
-                'Password changes are currently unavailable.',
-              ),
-              child: const Text('Change Password'),
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              style: accountButtonStyle(),
-              onPressed: () {
-                Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const WelcomeScreen(),
-                  ),
-                      (_) => false,
-                );
-              },
-              child: const Text('Log Out'),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -335,8 +414,8 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
       firstDate: DateTime(1900),
       lastDate: today,
       initialDatePickerMode: DatePickerMode.year,
-      builder: (context, child) {
-        final theme = Theme.of(context);
+      builder: (dialogContext, child) {
+        final theme = Theme.of(dialogContext);
         return Theme(
           data: theme.copyWith(
             colorScheme: theme.colorScheme.copyWith(
@@ -465,14 +544,13 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
           messenger.showSnackBar(
             SnackBar(
               content: Text('Welcome, $firstName!'),
-              backgroundColor: const Color(0xFF1046A2),
+              backgroundColor: _darkBlue,
               behavior: SnackBarBehavior.floating,
               duration: const Duration(seconds: 3),
             ),
           );
         });
       }
-
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -554,20 +632,46 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
 
     if (!submitOnEnter) return field;
 
-    void submitFromKeyboard() {
-      _submit();
-    }
-
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
-        submitFromKeyboard,
+        const SingleActivator(
+          LogicalKeyboardKey.enter,
+          includeRepeats: false,
+        ): _submit,
         const SingleActivator(
           LogicalKeyboardKey.numpadEnter,
           includeRepeats: false,
-        ): submitFromKeyboard,
+        ): _submit,
       },
       child: field,
+    );
+  }
+
+  Widget _birthDateField(bool signUp) {
+    final selectedDate = _birthDate;
+
+    return FormField<DateTime>(
+      initialValue: selectedDate,
+      validator: (value) =>
+      signUp && value == null ? 'Select your date of birth.' : null,
+      builder: (field) => InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: _submitting ? null : () => _pickBirthDate(field),
+        child: InputDecorator(
+          isEmpty: selectedDate == null,
+          decoration: _fieldDecoration(
+            'Date of Birth',
+            suffixIcon: const Icon(Icons.calendar_today),
+          ).copyWith(errorText: field.errorText),
+          child: Text(
+            selectedDate == null
+                ? ''
+                : MaterialLocalizations.of(context)
+                .formatCompactDate(selectedDate),
+            style: _inputStyle,
+          ),
+        ),
+      ),
     );
   }
 
@@ -576,7 +680,6 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
     final signUp = widget.createAccount;
     final editing = widget.existingProfile != null;
     final showProfileFields = signUp || editing;
-    final selectedDate = _birthDate;
 
     final title = editing
         ? 'Edit Profile'
@@ -598,208 +701,168 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
       ),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (!editing) ...[
-            Image.asset(
-              'assets/images/welcome_runner.jpg',
-              fit: BoxFit.cover,
-              excludeFromSemantics: true,
-            ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xB3101D36), Color(0xF2101D36)],
-                ),
+      body: _AccountBackground(
+        showImage: !editing,
+        child: SafeArea(
+          top: !editing,
+          child: Form(
+            key: _formKey,
+            autovalidateMode: AutovalidateMode.disabled,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                showProfileFields ? 12 : 48,
+                20,
+                24,
               ),
-            ),
-          ],
-          SafeArea(
-            top: !editing,
-            child: Form(
-              key: _formKey,
-              autovalidateMode: AutovalidateMode.disabled,
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  showProfileFields ? 12 : 48,
-                  20,
-                  24,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: editing ? _darkBlue : Colors.white,
+                      fontSize: 26,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (!editing) ...[
+                    const SizedBox(height: 8),
                     Text(
-                      title,
+                      signUp
+                          ? 'Set up your athlete profile'
+                          : 'Sign in to your profile',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: editing ? _darkBlue : Colors.white,
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
                       ),
                     ),
-                    if (!editing) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        signUp
-                            ? 'Set up your athlete profile'
-                            : 'Sign in to your profile',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 24),
-                    if (showProfileFields) ...[
-                      _textField(
-                        'First Name',
-                        controller: _firstName,
-                        validator: (value) => (value ?? '').trim().isEmpty
-                            ? 'Enter your first name.'
-                            : null,
-                      ),
-                      const SizedBox(height: 12),
-                      _textField(
-                        'Last Name',
-                        controller: _lastName,
-                        validator: (value) => (value ?? '').trim().isEmpty
-                            ? 'Enter your last name.'
-                            : null,
-                      ),
-                      const SizedBox(height: 12),
-                    ],
+                  ],
+                  const SizedBox(height: 24),
+                  if (showProfileFields) ...[
                     _textField(
-                      'Email Address',
-                      controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      submitOnEnter: !showProfileFields,
+                      'First Name',
+                      controller: _firstName,
+                      validator: (value) => (value ?? '').trim().isEmpty
+                          ? 'Enter your first name.'
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    _textField(
+                      'Last Name',
+                      controller: _lastName,
+                      validator: (value) => (value ?? '').trim().isEmpty
+                          ? 'Enter your last name.'
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  _textField(
+                    'Email Address',
+                    controller: _email,
+                    keyboardType: TextInputType.emailAddress,
+                    submitOnEnter: !showProfileFields,
+                    validator: (value) {
+                      final email = (value ?? '').trim();
+                      final pattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+                      return pattern.hasMatch(email)
+                          ? null
+                          : 'Enter a valid email address.';
+                    },
+                  ),
+                  if (showProfileFields) ...[
+                    const SizedBox(height: 12),
+                    _textField(
+                      'Mobile Number (Optional)',
+                      controller: _mobile,
+                      keyboardType: TextInputType.phone,
+                    ),
+                    const SizedBox(height: 12),
+                    _birthDateField(signUp),
+                  ],
+                  if (!editing) ...[
+                    const SizedBox(height: 12),
+                    _textField(
+                      'Password',
+                      controller: _password,
+                      obscureText: _hidePassword,
+                      submitOnEnter: !signUp,
+                      suffixIcon: IconButton(
+                        tooltip: _hidePassword
+                            ? 'Show password'
+                            : 'Hide password',
+                        icon: Icon(
+                          _hidePassword
+                              ? Icons.visibility
+                              : Icons.visibility_off,
+                        ),
+                        onPressed: () {
+                          setState(() => _hidePassword = !_hidePassword);
+                        },
+                      ),
                       validator: (value) {
-                        final email = (value ?? '').trim();
-                        final pattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-                        return pattern.hasMatch(email)
-                            ? null
-                            : 'Enter a valid email address.';
+                        final password = value ?? '';
+                        if (password.isEmpty) {
+                          return 'Enter your password.';
+                        }
+                        if (signUp && password.length < 8) {
+                          return 'Enter at least 8 characters.';
+                        }
+                        return null;
                       },
                     ),
-                    if (showProfileFields) ...[
-                      const SizedBox(height: 12),
-                      _textField(
-                        'Mobile Number (Optional)',
-                        controller: _mobile,
-                        keyboardType: TextInputType.phone,
-                      ),
-                      const SizedBox(height: 12),
-                      FormField<DateTime>(
-                        initialValue: _birthDate,
-                        validator: (value) => signUp && value == null
-                            ? 'Select your date of birth.'
-                            : null,
-                        builder: (field) => InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: _submitting ? null : () => _pickBirthDate(field),
-                          child: InputDecorator(
-                            isEmpty: selectedDate == null,
-                            decoration: _fieldDecoration(
-                              'Date of Birth',
-                              suffixIcon: const Icon(Icons.calendar_today),
-                            ).copyWith(errorText: field.errorText),
-                            child: Text(
-                              selectedDate == null
-                                  ? ''
-                                  : MaterialLocalizations.of(context)
-                                  .formatCompactDate(selectedDate),
-                              style: _inputStyle,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (!editing) ...[
-                      const SizedBox(height: 12),
-                      _textField(
-                        'Password',
-                        controller: _password,
-                        obscureText: _hidePassword,
-                        submitOnEnter: !signUp,
-                        suffixIcon: IconButton(
-                          tooltip:
-                          _hidePassword ? 'Show password' : 'Hide password',
-                          icon: Icon(
-                            _hidePassword
-                                ? Icons.visibility
-                                : Icons.visibility_off,
-                          ),
-                          onPressed: () {
-                            setState(() => _hidePassword = !_hidePassword);
-                          },
-                        ),
-                        validator: (value) {
-                          final password = value ?? '';
-                          if (password.isEmpty) {
-                            return 'Enter your password.';
-                          }
-                          if (signUp && password.length < 8) {
-                            return 'Enter at least 8 characters.';
-                          }
-                          return null;
-                        },
-                      ),
-                    ],
-                    if (signUp) ...[
-                      const SizedBox(height: 12),
-                      _textField(
-                        'Confirm Password',
-                        obscureText: _hidePassword,
-                        submitOnEnter: true,
-                        validator: (value) {
-                          if ((value ?? '').isEmpty) {
-                            return 'Confirm your password.';
-                          }
-                          if (value != _password.text) {
-                            return 'Passwords do not match.';
-                          }
-                          return null;
-                        },
-                      ),
-                    ],
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      style: accountButtonStyle(),
-                      onPressed: _submitting ? null : _submit,
-                      child: Text(buttonLabel),
-                    ),
-                    if (!editing)
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          textStyle: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        onPressed: _submitting
-                            ? null
-                            : signUp
-                            ? () => Navigator.of(context).maybePop()
-                            : _openSignUp,
-                        child: Text(
-                          signUp
-                              ? 'Already have an account? Sign In'
-                              : 'Don’t have an account? Sign Up',
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
                   ],
-                ),
+                  if (signUp) ...[
+                    const SizedBox(height: 12),
+                    _textField(
+                      'Confirm Password',
+                      obscureText: _hidePassword,
+                      submitOnEnter: true,
+                      validator: (value) {
+                        if ((value ?? '').isEmpty) {
+                          return 'Confirm your password.';
+                        }
+                        if (value != _password.text) {
+                          return 'Passwords do not match.';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    style: accountButtonStyle(),
+                    onPressed: _submitting ? null : _submit,
+                    child: Text(buttonLabel),
+                  ),
+                  if (!editing)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        textStyle: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onPressed: _submitting
+                          ? null
+                          : signUp
+                          ? () => Navigator.of(context).maybePop()
+                          : _openSignUp,
+                      child: Text(
+                        signUp
+                            ? 'Already have an account? Sign In'
+                            : 'Don’t have an account? Sign Up',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -812,10 +875,12 @@ class _LocalAccountRepository {
   Future<Database>? _opening;
 
   Future<Database> _database() async {
+    final opening = _opening ??= _open();
+
     try {
-      return await (_opening ??= _open());
+      return await opening;
     } catch (_) {
-      _opening = null;
+      if (identical(_opening, opening)) _opening = null;
       rethrow;
     }
   }
@@ -895,10 +960,10 @@ class _LocalAccountRepository {
     for (var index = 0; index < actual.length; index++) {
       difference |= expected[index] ^ actual[index];
     }
-
     if (difference != 0) return null;
 
     final birthDate = row['birth_date'] as String?;
+
     return AthleteProfile(
       firstName: row['first_name'] as String,
       lastName: row['last_name'] as String,
@@ -943,5 +1008,6 @@ Future<List<int>> _hashPassword((String, List<int>) input) async {
     password: password,
     nonce: salt,
   );
+
   return key.extractBytes();
 }
