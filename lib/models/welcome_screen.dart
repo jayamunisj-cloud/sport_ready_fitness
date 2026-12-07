@@ -1,0 +1,103 @@
+import 'package:flutter/material.dart';
+
+import 'account_screens.dart';
+import 'main_navigation.dart';
+
+class WelcomeScreen extends StatelessWidget {
+  const WelcomeScreen({super.key});
+
+  Future<void> openAccountForm(
+      BuildContext context, {
+        required bool createAccount,
+      }) async {
+    final profile = await Navigator.push<AthleteProfile>(
+      context,
+      MaterialPageRoute<AthleteProfile>(
+        builder: (pageContext) => AccountFormScreen(
+          createAccount: createAccount,
+          onSubmit: (profile) => Navigator.pop(pageContext, profile),
+        ),
+      ),
+    );
+
+    if (!context.mounted || profile == null) return;
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MainNavigation(initialProfile: profile),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF101D36),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            'assets/images/welcome_runner.jpg',
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => const ColoredBox(
+              color: Color(0xFF101D36),
+            ),
+          ),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x33000000), Color(0xE6101D36)],
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'SportReady\nFitness',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 40,
+                      height: 1.05,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    style: accountButtonStyle(),
+                    onPressed: () => openAccountForm(
+                      context,
+                      createAccount: false,
+                    ),
+                    child: const Text('Sign In'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white70),
+                      minimumSize: const Size.fromHeight(48),
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: () => openAccountForm(
+                      context,
+                      createAccount: true,
+                    ),
+                    child: const Text('Create Account'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
