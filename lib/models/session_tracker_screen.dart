@@ -1,7 +1,11 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'training_plan.dart';
+
+import '../repositories/completed_session_repository.dart';
+import '../repositories/training_plan_repository.dart';
 import 'training_history_screen.dart';
+import 'training_plan.dart';
 
 class SessionTrackerScreen extends StatefulWidget {
   final TrainingPlan plan;
@@ -13,10 +17,15 @@ class SessionTrackerScreen extends StatefulWidget {
 }
 
 class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
-  String? selectedDrill;
-  final stopwatch = Stopwatch();
-  Timer? refreshTimer;
-  final Map<String, int> completedSeconds = {};
+  final _sessionRepository = CompletedSessionRepository();
+  final _planRepository = TrainingPlanRepository();
+  final _stopwatch = Stopwatch();
+  final Map<String, int> _completedSeconds = {};
+
+  String? _selectedDrill;
+  Timer? _refreshTimer;
+  bool _saving = false;
+  bool _historySaved = false;
 
   @override
   void initState() {
@@ -24,120 +33,129 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
 
     final drills = widget.plan.minutesByDrill.keys;
     if (drills.isNotEmpty) {
-      selectedDrill = drills.first;
+      _selectedDrill = drills.first;
     }
   }
 
-  void selectDrill(String drill) {
-    if (selectedDrill == drill || completedSeconds.containsKey(drill)) return;
+  void _selectDrill(String drill) {
+    if (_selectedDrill == drill || _completedSeconds.containsKey(drill)) {
+      return;
+    }
 
-    refreshTimer?.cancel();
+    _refreshTimer?.cancel();
     setState(() {
-      selectedDrill = drill;
-      stopwatch.stop();
-      stopwatch.reset();
+      _selectedDrill = drill;
+      _stopwatch
+        ..stop()
+        ..reset();
     });
   }
 
-  void startTimer() {
+  void _startTimer() {
+    if (_selectedDrill == null || _stopwatch.isRunning) return;
+
+    setState(() => _stopwatch.start());
+
+    _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _pauseTimer() {
+    _refreshTimer?.cancel();
+    setState(() => _stopwatch.stop());
+  }
+
+  void _resetTimer() {
+    _refreshTimer?.cancel();
     setState(() {
-      stopwatch.start();
-    });
-
-    refreshTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      setState(() {});
+      _stopwatch
+        ..stop()
+        ..reset();
     });
   }
 
-  void pauseTimer() {
-    refreshTimer?.cancel();
-    setState(() {
-      stopwatch.stop();
-    });
-  }
-
-  void resetTimer() {
-    refreshTimer?.cancel();
-    setState(() {
-      stopwatch.stop();
-      stopwatch.reset();
-    });
-  }
-
-
-  @override
-  void dispose() {
-    refreshTimer?.cancel();
-    stopwatch.stop();
-    super.dispose();
-  }
-
-  void completeDrill() {
-    final drill = selectedDrill;
-    final seconds = stopwatch.elapsed.inSeconds;
+  void _completeDrill() {
+    final drill = _selectedDrill;
+    final seconds = _stopwatch.elapsed.inSeconds;
 
     if (drill == null || seconds == 0) return;
 
-    refreshTimer?.cancel();
-
+    _refreshTimer?.cancel();
     setState(() {
-      completedSeconds[drill] = seconds;
-      stopwatch.stop();
-      stopwatch.reset();
+      _completedSeconds[drill] = seconds;
+      _stopwatch
+        ..stop()
+        ..reset();
 
-      selectedDrill = null;
+      _selectedDrill = null;
       for (final nextDrill in widget.plan.minutesByDrill.keys) {
-        if (!completedSeconds.containsKey(nextDrill)) {
-          selectedDrill = nextDrill;
+        if (!_completedSeconds.containsKey(nextDrill)) {
+          _selectedDrill = nextDrill;
           break;
         }
       }
     });
   }
-  void saveSession() {
-    completedSessions.add(
-      CompletedSession(
-        widget.plan.sport,
-        DateTime.now(),
-        Map<String, int>.of(completedSeconds),
-      ),
-    );
-    final plan = widget.plan;
-    final today = DateTime.now();
-    final tomorrow = DateTime(today.year, today.month, today.day + 1);
 
-    finishedPlans.add(plan);
-
-    final alreadyPlanned = savedPlans.any(
-          (saved) =>
-      saved.sport == plan.sport &&
-          DateUtils.isSameDay(saved.date, tomorrow) &&
-          !finishedPlans.contains(saved),
-    );
-
-    if (!alreadyPlanned) {
-      savedPlans.add(
-        TrainingPlan(
-          plan.sport,
-          tomorrow,
-          Map<String, int>.of(plan.minutesByDrill),
-        ),
-      );
+  Future<void> _saveSession() async {
+    if (_saving || _selectedDrill != null || _completedSeconds.isEmpty) {
+      return;
     }
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const TrainingHistoryScreen(),
+    setState(() => _saving = true);
+
+    final plan = widget.plan;
+
+    try {
+      // If marking the plan failed, retry only that step.
+      if (!_historySaved) {
+        await _sessionRepository.saveSession(
+          sport: plan.sport,
+          completedAt: DateTime.now(),
+          secondsByDrill: _completedSeconds,
+        );
+        _historySaved = true;
+      }
+
+      await _planRepository.markFinished(plan);
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() => _saving = false);
+      final message = _historySaved
+          ? 'The session is in History. Tap Save Session again to mark the plan complete.'
+          : 'Could not save the session. Please try again.';
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+
+    Navigator.of(context).pushReplacement<void, void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const TrainingHistoryScreen(),
       ),
     );
   }
 
   @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    _stopwatch.stop();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final totalSeconds = stopwatch.elapsed.inSeconds;
+    final totalSeconds = _stopwatch.elapsed.inSeconds;
     final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
     final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+    final allDrillsCompleted =
+        _selectedDrill == null && _completedSeconds.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Session Tracker')),
@@ -149,46 +167,51 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
             ListTile(
               title: Text(drill.key),
               subtitle: Text(
-                completedSeconds.containsKey(drill.key)
-                    ? '${drill.value} min planned · ${completedSeconds[drill.key]} sec completed'
+                _completedSeconds.containsKey(drill.key)
+                    ? '${drill.value} min planned · '
+                    '${_completedSeconds[drill.key]} sec completed'
                     : '${drill.value} min planned',
               ),
-              selected: selectedDrill == drill.key,
-              onTap: () => selectDrill(drill.key),
+              selected: _selectedDrill == drill.key,
+              onTap: _saving ? null : () => _selectDrill(drill.key),
             ),
           const SizedBox(height: 16),
           Text(
-            selectedDrill ??
-                (completedSeconds.isEmpty
-                    ? 'Tap a drill to select it'
-                    : 'All drills completed'),
+            _selectedDrill ??
+                (allDrillsCompleted
+                    ? 'All drills completed'
+                    : 'Tap a drill to select it'),
           ),
-          Text('$minutes:$seconds',
-              style: const TextStyle(fontSize: 32)),
+          Text(
+            '$minutes:$seconds',
+            style: const TextStyle(fontSize: 32),
+          ),
           Wrap(
             spacing: 8,
             children: [
               ElevatedButton(
-                onPressed: selectedDrill == null || stopwatch.isRunning
+                onPressed: _selectedDrill == null || _stopwatch.isRunning
                     ? null
-                    : startTimer,
+                    : _startTimer,
                 child: const Text('Start'),
               ),
-              if (completedSeconds.isNotEmpty && selectedDrill == null)
+              if (allDrillsCompleted)
                 ElevatedButton(
-                  onPressed: saveSession,
-                  child: const Text('Save Session'),
+                  onPressed: _saving ? null : _saveSession,
+                  child: Text(_saving ? 'Saving…' : 'Save Session'),
                 ),
               OutlinedButton(
-                onPressed: stopwatch.isRunning ? pauseTimer : null,
+                onPressed: _stopwatch.isRunning ? _pauseTimer : null,
                 child: const Text('Pause'),
               ),
               OutlinedButton(
-                onPressed: selectedDrill == null ? null : resetTimer,
+                onPressed: _selectedDrill == null ? null : _resetTimer,
                 child: const Text('Reset'),
               ),
               ElevatedButton(
-                onPressed: totalSeconds > 0 ? completeDrill : null,
+                onPressed: _selectedDrill != null && totalSeconds > 0
+                    ? _completeDrill
+                    : null,
                 child: const Text('Complete Drill'),
               ),
             ],

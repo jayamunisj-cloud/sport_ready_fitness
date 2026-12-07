@@ -12,15 +12,16 @@ class TrainingPlannerScreen extends StatefulWidget {
 }
 
 class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
-  final viewModel = TrainingPlannerViewModel();
-  final Map<String, String> drillMinutes = {};
+  final _viewModel = TrainingPlannerViewModel();
+  final Map<String, String> _drillMinutes = {};
 
-  String? selectedSport;
-  DateTime? selectedDate;
-  TrainingPlan? editingPlan;
-  int formVersion = 0;
+  String? _selectedSport;
+  DateTime? _selectedDate;
+  TrainingPlan? _editingPlan;
+  int _formVersion = 0;
+  bool _isWriting = false;
 
-  final Map<String, List<String>> drillsBySport = {
+  static const _drillsBySport = <String, List<String>>{
     'Football': ['Dribbling', 'Short passing', 'Shooting'],
     'Badminton': ['Footwork', 'Short serves', 'Rally practice'],
     'Cricket': ['Catching', 'Throwing', 'Batting practice'],
@@ -33,17 +34,25 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     'Cycling': ['Easy cycling', 'Pedalling practice', 'Cool-down ride'],
   };
 
+  List<String> get _currentDrills {
+    final plan = _editingPlan;
+    if (plan != null && plan.sport == _selectedSport) {
+      return plan.minutesByDrill.keys.toList();
+    }
+    return _drillsBySport[_selectedSport] ?? const <String>[];
+  }
+
   @override
   void dispose() {
-    viewModel.dispose();
+    _viewModel.dispose();
     super.dispose();
   }
 
-  Future<void> pickPracticeDate() async {
+  Future<void> _pickPracticeDate() async {
     final today = DateUtils.dateOnly(DateTime.now());
     final lastDate = DateTime(today.year + 1, today.month, today.day);
+    var initialDate = _selectedDate ?? today;
 
-    var initialDate = selectedDate ?? today;
     if (initialDate.isBefore(today) || initialDate.isAfter(lastDate)) {
       initialDate = today;
     }
@@ -56,23 +65,34 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     );
 
     if (!mounted || pickedDate == null) return;
-
-    setState(() {
-      selectedDate = pickedDate;
-    });
+    setState(() => _selectedDate = pickedDate);
   }
 
-  void savePlan() {
-    final drills = drillsBySport[selectedSport] ?? <String>[];
+  Future<void> _savePlan() async {
+    if (_isWriting) return;
 
-    final error = viewModel.savePlan(
-      sport: selectedSport,
-      date: selectedDate,
-      drillInputs: {
-        for (final drill in drills) drill: drillMinutes[drill] ?? '5',
-      },
-      editingPlan: editingPlan,
+    final drillInputs = {
+      for (final drill in _currentDrills) drill: _drillMinutes[drill] ?? '5',
+    };
+
+    setState(() => _isWriting = true);
+
+    final error = await _viewModel.savePlan(
+      sport: _selectedSport,
+      date: _selectedDate,
+      drillInputs: drillInputs,
+      editingPlan: _editingPlan,
     );
+
+    if (!mounted) return;
+
+    setState(() {
+      _isWriting = false;
+      if (error == null) {
+        _editingPlan = null;
+        _formVersion++;
+      }
+    });
 
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -81,39 +101,49 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
       return;
     }
 
-    setState(() {
-      editingPlan = null;
-    });
-
     FocusScope.of(context).unfocus();
   }
 
-  void editPlan(TrainingPlan plan) {
+  void _editPlan(TrainingPlan plan) {
     setState(() {
-      editingPlan = plan;
-      selectedSport = plan.sport;
-      selectedDate = plan.date;
-
-      drillMinutes.clear();
-      for (final drill in plan.minutesByDrill.entries) {
-        drillMinutes[drill.key] = drill.value.toString();
-      }
-
-      formVersion++;
+      _editingPlan = plan;
+      _selectedSport = plan.sport;
+      _selectedDate = plan.date;
+      _drillMinutes
+        ..clear()
+        ..addEntries(
+          plan.minutesByDrill.entries.map(
+                (drill) => MapEntry(drill.key, drill.value.toString()),
+          ),
+        );
+      _formVersion++;
     });
   }
 
-  void deletePlan(TrainingPlan plan) {
-    viewModel.deletePlan(plan);
+  Future<void> _deletePlan(TrainingPlan plan) async {
+    if (_isWriting) return;
+
+    setState(() => _isWriting = true);
+    final error = await _viewModel.deletePlan(plan);
+
+    if (!mounted) return;
 
     setState(() {
-      if (editingPlan == plan) {
-        editingPlan = null;
+      _isWriting = false;
+      if (error == null && _editingPlan == plan) {
+        _editingPlan = null;
+        _formVersion++;
       }
     });
+
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error)),
+      );
+    }
   }
 
-  Future<void> openSession(TrainingPlan plan) async {
+  Future<void> _openSession(TrainingPlan plan) async {
     await Navigator.push<void>(
       context,
       MaterialPageRoute<void>(
@@ -127,10 +157,11 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final drills = drillsBySport[selectedSport] ?? <String>[];
-    final date = selectedDate;
+    final drills = _currentDrills;
+    final date = _selectedDate;
     final dates = MaterialLocalizations.of(context);
-    final plans = viewModel.plans;
+    final plans = _viewModel.plans;
+    final sports = {..._drillsBySport.keys, if (_selectedSport != null) _selectedSport!};
 
     return Scaffold(
       appBar: AppBar(title: const Text('Training Planner')),
@@ -141,26 +172,28 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
           children: [
             const Text('Select a sport'),
             DropdownButton<String>(
-              value: selectedSport,
+              value: _selectedSport,
               hint: const Text('-Select-'),
               isExpanded: true,
               items: [
-                for (final sport in drillsBySport.keys)
+                for (final sport in sports)
                   DropdownMenuItem(value: sport, child: Text(sport)),
               ],
-              onChanged: (sport) {
-                if (sport == null || sport == selectedSport) return;
+              onChanged: _isWriting
+                  ? null
+                  : (sport) {
+                if (sport == null || sport == _selectedSport) return;
 
                 setState(() {
-                  selectedSport = sport;
-                  drillMinutes.clear();
-                  formVersion++;
+                  _selectedSport = sport;
+                  _drillMinutes.clear();
+                  _formVersion++;
                 });
               },
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              onPressed: pickPracticeDate,
+              onPressed: _isWriting ? null : _pickPracticeDate,
               icon: const Icon(Icons.calendar_today),
               label: Text(
                 date == null
@@ -170,7 +203,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
             ),
             if (drills.isNotEmpty) ...[
               const SizedBox(height: 16),
-              const Text('Sample drills'),
+              Text(_editingPlan == null ? 'Sample drills' : 'Plan drills'),
               for (final drill in drills)
                 ListTile(
                   leading: const Icon(Icons.check_circle_outline),
@@ -178,21 +211,20 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
                   trailing: SizedBox(
                     width: 80,
                     child: TextFormField(
-                      key: ValueKey('$formVersion-$selectedSport-$drill'),
-                      initialValue: drillMinutes[drill] ?? '5',
+                      key: ValueKey('$_formVersion-$_selectedSport-$drill'),
+                      enabled: !_isWriting,
+                      initialValue: _drillMinutes[drill] ?? '5',
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(labelText: 'Minutes'),
-                      onChanged: (value) {
-                        drillMinutes[drill] = value;
-                      },
+                      onChanged: (value) => _drillMinutes[drill] = value,
                     ),
                   ),
                 ),
             ],
             const SizedBox(height: 16),
             ElevatedButton(
-              onPressed: savePlan,
-              child: Text(editingPlan == null ? 'Save Plan' : 'Update Plan'),
+              onPressed: _isWriting ? null : _savePlan,
+              child: Text(_editingPlan == null ? 'Save Plan' : 'Update Plan'),
             ),
             if (plans.isNotEmpty) ...[
               const SizedBox(height: 16),
@@ -200,7 +232,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
               for (final plan in plans)
                 ListTile(
                   title: Text(plan.sport),
-                  onTap: () => openSession(plan),
+                  onTap: _isWriting ? null : () => _openSession(plan),
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -215,12 +247,12 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
                       IconButton(
                         tooltip: 'Edit plan',
                         icon: const Icon(Icons.edit),
-                        onPressed: () => editPlan(plan),
+                        onPressed: _isWriting ? null : () => _editPlan(plan),
                       ),
                       IconButton(
                         tooltip: 'Delete plan',
                         icon: const Icon(Icons.delete_outline),
-                        onPressed: () => deletePlan(plan),
+                        onPressed: _isWriting ? null : () => _deletePlan(plan),
                       ),
                     ],
                   ),

@@ -1,7 +1,15 @@
 import 'package:flutter/material.dart';
-import 'models/welcome_screen.dart';
 
-void main() {
+import 'models/welcome_screen.dart';
+import 'repositories/training_plan_repository.dart';
+import 'repositories/completed_session_repository.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await TrainingPlanRepository().loadPlans();
+  await CompletedSessionRepository().loadSessions();
+
   runApp(const SportReadyApp());
 }
 

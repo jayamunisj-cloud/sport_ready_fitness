@@ -5,15 +5,16 @@ import '../repositories/training_plan_repository.dart';
 
 class TrainingPlannerViewModel extends ChangeNotifier {
   final _repository = TrainingPlanRepository();
+  bool _disposed = false;
 
   List<TrainingPlan> get plans => _repository.plans;
 
-  String? savePlan({
+  Future<String?> savePlan({
     required String? sport,
     required DateTime? date,
     required Map<String, String> drillInputs,
     TrainingPlan? editingPlan,
-  }) {
+  }) async {
     if (sport == null || date == null) {
       return 'Choose a sport and practice date.';
     }
@@ -36,16 +37,33 @@ class TrainingPlannerViewModel extends ChangeNotifier {
 
     final plan = TrainingPlan(sport, date, minutesByDrill);
 
-    if (!_repository.save(plan, editingPlan: editingPlan)) {
-      return 'This plan is no longer available.';
+    try {
+      final saved = await _repository.save(plan, editingPlan: editingPlan);
+      if (!saved) return 'This plan is no longer available.';
+    } catch (error) {
+      debugPrint('Could not save training plan: $error');
+      return 'Could not save the training plan. Please try again.';
     }
 
-    notifyListeners();
+    if (!_disposed) notifyListeners();
     return null;
   }
 
-  void deletePlan(TrainingPlan plan) {
-    _repository.delete(plan);
-    notifyListeners();
+  Future<String?> deletePlan(TrainingPlan plan) async {
+    try {
+      await _repository.delete(plan);
+    } catch (error) {
+      debugPrint('Could not delete training plan: $error');
+      return 'Could not delete the training plan. Please try again.';
+    }
+
+    if (!_disposed) notifyListeners();
+    return null;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

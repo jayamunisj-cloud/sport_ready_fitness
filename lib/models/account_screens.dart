@@ -1,4 +1,11 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:sqflite/sqflite.dart';
 
 import 'welcome_screen.dart';
 
@@ -7,6 +14,7 @@ const profileBackground = Color(0xFFEAF2FF);
 const _navy = Color(0xFF101D36);
 const _darkBlue = Color(0xFF1046A2);
 const _fieldBorder = Color(0xFFC9D8EF);
+const _errorRed = Color(0xFFB91C1C);
 
 class AthleteProfile {
   final String firstName;
@@ -32,6 +40,31 @@ ButtonStyle accountButtonStyle() {
     foregroundColor: Colors.white,
     minimumSize: const Size.fromHeight(48),
     shape: const StadiumBorder(),
+    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+  );
+}
+
+Future<void> _showAccountPopup(
+    BuildContext context,
+    String title,
+    String message,
+    ) async {
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title),
+      content: Text(
+        message,
+        style: const TextStyle(fontSize: 16, height: 1.4),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
   );
 }
 
@@ -45,67 +78,53 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  AthleteProfile? profile;
+  AthleteProfile? _profile;
 
   @override
   void initState() {
     super.initState();
-    profile = widget.initialProfile;
+    _profile = widget.initialProfile;
   }
 
-  void showProfile(AthleteProfile details) {
-    setState(() {
-      profile = details;
-    });
+  void _showProfile(AthleteProfile profile) {
+    setState(() => _profile = profile);
   }
 
-  Future<void> editProfile(AthleteProfile details) async {
-    final updated = await Navigator.push<AthleteProfile>(
-      context,
+  Future<void> _editProfile(AthleteProfile profile) async {
+    final updated = await Navigator.of(context).push<AthleteProfile>(
       MaterialPageRoute<AthleteProfile>(
         builder: (pageContext) => AccountFormScreen(
           createAccount: false,
-          existingProfile: details,
-          onSubmit: (updated) => Navigator.pop(pageContext, updated),
+          existingProfile: profile,
+          onSubmit: (updated) => Navigator.of(pageContext).pop(updated),
         ),
       ),
     );
 
     if (!mounted || updated == null) return;
-    showProfile(updated);
+    _showProfile(updated);
   }
 
-  void showPasswordMessage() {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Change Password'),
-        content: const Text(
-          'Password changes will be available when account authentication '
-              'is connected.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
+  Widget _profileDetail(IconData icon, String label, String value) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, color: profileBlue),
+      title: Text(label),
+      subtitle: Text(value),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final details = profile;
-
-    if (details == null) {
+    final profile = _profile;
+    if (profile == null) {
       return AccountFormScreen(
         createAccount: false,
-        onSubmit: showProfile,
+        onSubmit: _showProfile,
       );
     }
 
-    final birthDate = details.birthDate;
+    final birthDate = profile.birthDate;
     final birthDateText = birthDate == null
         ? 'Not provided'
         : MaterialLocalizations.of(context).formatCompactDate(birthDate);
@@ -170,7 +189,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              details.fullName,
+              profile.fullName,
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
             ),
@@ -201,34 +220,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(
-                        Icons.email_outlined,
-                        color: profileBlue,
-                      ),
-                      title: const Text('Email Address'),
-                      subtitle: Text(details.email),
+                    _profileDetail(
+                      Icons.email_outlined,
+                      'Email Address',
+                      profile.email,
                     ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(
-                        Icons.phone_outlined,
-                        color: profileBlue,
-                      ),
-                      title: const Text('Mobile Number'),
-                      subtitle: Text(
-                        details.mobile.isEmpty ? 'Not provided' : details.mobile,
-                      ),
+                    _profileDetail(
+                      Icons.phone_outlined,
+                      'Mobile Number',
+                      profile.mobile.isEmpty ? 'Not provided' : profile.mobile,
                     ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(
-                        Icons.event_outlined,
-                        color: profileBlue,
-                      ),
-                      title: const Text('Date of Birth'),
-                      subtitle: Text(birthDateText),
+                    _profileDetail(
+                      Icons.event_outlined,
+                      'Date of Birth',
+                      birthDateText,
                     ),
                   ],
                 ),
@@ -237,22 +242,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 12),
             OutlinedButton(
               style: OutlinedButton.styleFrom(foregroundColor: profileBlue),
-              onPressed: () => editProfile(details),
+              onPressed: () => _editProfile(profile),
               child: const Text('Edit Profile'),
             ),
             OutlinedButton(
               style: OutlinedButton.styleFrom(foregroundColor: profileBlue),
-              onPressed: showPasswordMessage,
+              onPressed: () => _showAccountPopup(
+                context,
+                'Change Password',
+                'Password changes are currently unavailable.',
+              ),
               child: const Text('Change Password'),
             ),
             const SizedBox(height: 8),
             FilledButton(
               style: accountButtonStyle(),
               onPressed: () {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-                      (route) => false,
+                Navigator.of(context).pushAndRemoveUntil(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const WelcomeScreen(),
+                  ),
+                      (_) => false,
                 );
               },
               child: const Text('Log Out'),
@@ -281,51 +291,52 @@ class AccountFormScreen extends StatefulWidget {
 }
 
 class _AccountFormScreenState extends State<AccountFormScreen> {
-  final formKey = GlobalKey<FormState>();
-  final firstNameController = TextEditingController();
-  final lastNameController = TextEditingController();
-  final emailController = TextEditingController();
-  final mobileController = TextEditingController();
-  final passwordController = TextEditingController();
+  static const _inputStyle = TextStyle(color: _navy, fontSize: 16);
 
-  DateTime? birthDate;
-  bool hidePassword = true;
+  final _formKey = GlobalKey<FormState>();
+  final _firstName = TextEditingController();
+  final _lastName = TextEditingController();
+  final _email = TextEditingController();
+  final _mobile = TextEditingController();
+  final _password = TextEditingController();
+
+  DateTime? _birthDate;
+  bool _hidePassword = true;
+  bool _submitting = false;
 
   @override
   void initState() {
     super.initState();
-    final details = widget.existingProfile;
-    if (details == null) return;
+    final profile = widget.existingProfile;
+    if (profile == null) return;
 
-    firstNameController.text = details.firstName;
-    lastNameController.text = details.lastName;
-    emailController.text = details.email;
-    mobileController.text = details.mobile;
-    birthDate = details.birthDate;
+    _firstName.text = profile.firstName;
+    _lastName.text = profile.lastName;
+    _email.text = profile.email;
+    _mobile.text = profile.mobile;
+    _birthDate = profile.birthDate;
   }
 
   @override
   void dispose() {
-    firstNameController.dispose();
-    lastNameController.dispose();
-    emailController.dispose();
-    mobileController.dispose();
-    passwordController.dispose();
+    _firstName.dispose();
+    _lastName.dispose();
+    _email.dispose();
+    _mobile.dispose();
+    _password.dispose();
     super.dispose();
   }
 
-  Future<void> pickBirthDate() async {
+  Future<void> _pickBirthDate(FormFieldState<DateTime> field) async {
     final today = DateUtils.dateOnly(DateTime.now());
-
     final selected = await showDatePicker(
       context: context,
-      initialDate: birthDate ?? today,
+      initialDate: _birthDate ?? today,
       firstDate: DateTime(1900),
       lastDate: today,
       initialDatePickerMode: DatePickerMode.year,
       builder: (context, child) {
         final theme = Theme.of(context);
-
         return Theme(
           data: theme.copyWith(
             colorScheme: theme.colorScheme.copyWith(
@@ -344,47 +355,132 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
       },
     );
 
-    if (!mounted || selected == null) return;
-
-    setState(() {
-      birthDate = selected;
-    });
+    if (!mounted || !field.mounted || selected == null) return;
+    setState(() => _birthDate = selected);
+    field.didChange(selected);
   }
 
-  Future<void> openSignUp() async {
-    final details = await Navigator.push<AthleteProfile>(
-      context,
+  Future<void> _openSignUp() async {
+    final profile = await Navigator.of(context).push<AthleteProfile>(
       MaterialPageRoute<AthleteProfile>(
         builder: (pageContext) => AccountFormScreen(
           createAccount: true,
-          onSubmit: (details) => Navigator.pop(pageContext, details),
+          onSubmit: (profile) => Navigator.of(pageContext).pop(profile),
         ),
       ),
     );
 
-    if (!mounted || details == null) return;
-    widget.onSubmit(details);
+    if (!mounted || profile == null) return;
+    _formKey.currentState?.reset();
+    _email.text = profile.email;
+    _password.clear();
   }
 
-  void submit() {
-    if (formKey.currentState?.validate() != true) return;
+  Future<void> _submit() async {
+    if (_submitting) return;
 
-    final hasProfileFields =
-        widget.createAccount || widget.existingProfile != null;
+    final valid = _formKey.currentState?.validate() == true;
+    FocusScope.of(context).unfocus();
+    setState(() => _submitting = true);
 
-    widget.onSubmit(
-      AthleteProfile(
-        firstName: hasProfileFields ? firstNameController.text.trim() : 'Athlete',
-        lastName: lastNameController.text.trim(),
-        email: emailController.text.trim(),
-        mobile: mobileController.text.trim(),
-        birthDate: birthDate,
-      ),
-    );
+    try {
+      if (!valid) {
+        await _showAccountPopup(
+          context,
+          'Check your details',
+          'Please correct the highlighted fields and try again.',
+        );
+        return;
+      }
+
+      final email = _email.text.trim().toLowerCase();
+      final password = _password.text;
+      final existing = widget.existingProfile;
+      final creatingAccount = widget.createAccount;
+
+      AthleteProfile? details;
+      String? error;
+
+      try {
+        if (creatingAccount || existing != null) {
+          final updated = AthleteProfile(
+            firstName: _firstName.text.trim(),
+            lastName: _lastName.text.trim(),
+            email: email,
+            mobile: _mobile.text.trim(),
+            birthDate: _birthDate,
+          );
+
+          error = existing == null
+              ? await _accounts.register(updated, password)
+              : await _accounts.updateProfile(existing.email, updated);
+
+          if (error == null) details = updated;
+        } else {
+          details = await _accounts.signIn(email, password);
+          if (details == null) {
+            error = 'Please enter the correct email and the correct password.';
+          }
+        }
+      } catch (_) {
+        error = 'Could not access your account on this device. Please try again.';
+      }
+
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+
+      if (error != null) {
+        final title = creatingAccount
+            ? 'Could not create account'
+            : existing != null
+            ? 'Could not save profile'
+            : 'Sign-in failed';
+        await _showAccountPopup(context, title, error);
+        return;
+      }
+
+      if (details == null) return;
+
+      if (creatingAccount) {
+        await _showAccountPopup(
+          context,
+          'Account created',
+          'Your account was saved on this device. You can now sign in.',
+        );
+      }
+
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+
+      final signedIn = !creatingAccount && existing == null;
+      final messenger = signedIn ? ScaffoldMessenger.maybeOf(context) : null;
+      final firstName = details.firstName;
+
+      _password.clear();
+      widget.onSubmit(details);
+
+      if (messenger != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!messenger.mounted) return;
+
+          messenger.hideCurrentSnackBar();
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text('Welcome, $firstName!'),
+              backgroundColor: const Color(0xFF1046A2),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        });
+      }
+
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
-  InputDecoration fieldDecoration(String label, {Widget? suffixIcon}) {
+  InputDecoration _fieldDecoration(String label, {Widget? suffixIcon}) {
     final editing = widget.existingProfile != null;
+    final corners = BorderRadius.circular(14);
 
     return InputDecoration(
       label: ColoredBox(
@@ -394,29 +490,84 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
           child: Text(label),
         ),
       ),
-      labelStyle: const TextStyle(color: Color(0xFF334155)),
+      labelStyle: const TextStyle(
+        color: Color(0xFF26364D),
+        fontSize: 16,
+        fontWeight: FontWeight.w500,
+      ),
       floatingLabelStyle: const TextStyle(
         color: _darkBlue,
-        fontWeight: FontWeight.w600,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
       ),
       filled: true,
       fillColor: Colors.white,
       suffixIcon: suffixIcon,
       errorStyle: TextStyle(
-        color: editing ? const Color(0xFFB91C1C) : Colors.white,
-        backgroundColor: editing ? null : _navy,
+        color: editing ? _errorRed : Colors.white,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        height: 1.3,
       ),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-      ),
+      errorMaxLines: 3,
+      border: OutlineInputBorder(borderRadius: corners),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: corners,
         borderSide: const BorderSide(color: _fieldBorder),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: corners,
         borderSide: const BorderSide(color: profileBlue, width: 2),
       ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: corners,
+        borderSide: const BorderSide(color: _errorRed, width: 1.5),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: corners,
+        borderSide: const BorderSide(color: _errorRed, width: 2),
+      ),
+    );
+  }
+
+  Widget _textField(
+      String label, {
+        TextEditingController? controller,
+        TextInputType? keyboardType,
+        String? Function(String?)? validator,
+        bool obscureText = false,
+        Widget? suffixIcon,
+        bool submitOnEnter = false,
+      }) {
+    final field = TextFormField(
+      controller: controller,
+      readOnly: _submitting,
+      style: _inputStyle,
+      keyboardType: keyboardType,
+      obscureText: obscureText,
+      textInputAction:
+      submitOnEnter ? TextInputAction.done : TextInputAction.next,
+      onFieldSubmitted: submitOnEnter ? (_) => _submit() : null,
+      decoration: _fieldDecoration(label, suffixIcon: suffixIcon),
+      validator: validator,
+    );
+
+    if (!submitOnEnter) return field;
+
+    void submitFromKeyboard() {
+      _submit();
+    }
+
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
+        submitFromKeyboard,
+        const SingleActivator(
+          LogicalKeyboardKey.numpadEnter,
+          includeRepeats: false,
+        ): submitFromKeyboard,
+      },
+      child: field,
     );
   }
 
@@ -425,14 +576,13 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
     final signUp = widget.createAccount;
     final editing = widget.existingProfile != null;
     final showProfileFields = signUp || editing;
-    final selectedDate = birthDate;
+    final selectedDate = _birthDate;
 
     final title = editing
         ? 'Edit Profile'
         : signUp
         ? 'Create Your Account'
         : 'SportReady Fitness';
-
     final buttonLabel = editing
         ? 'Save Changes'
         : signUp
@@ -462,7 +612,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0x80101D36), Color(0xE6101D36)],
+                  colors: [Color(0xB3101D36), Color(0xF2101D36)],
                 ),
               ),
             ),
@@ -470,11 +620,12 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
           SafeArea(
             top: !editing,
             child: Form(
-              key: formKey,
+              key: _formKey,
+              autovalidateMode: AutovalidateMode.disabled,
               child: SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(
                   20,
-                  showProfileFields ? 12.0 : 48.0,
+                  showProfileFields ? 12 : 48,
                   20,
                   24,
                 ),
@@ -485,7 +636,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                       title,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: editing ? profileBlue : Colors.white,
+                        color: editing ? _darkBlue : Colors.white,
                         fontSize: 26,
                         fontWeight: FontWeight.bold,
                       ),
@@ -497,36 +648,39 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                             ? 'Set up your athlete profile'
                             : 'Sign in to your profile',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                        ),
                       ),
                     ],
                     const SizedBox(height: 24),
                     if (showProfileFields) ...[
-                      TextFormField(
-                        controller: firstNameController,
-                        decoration: fieldDecoration('First Name'),
+                      _textField(
+                        'First Name',
+                        controller: _firstName,
                         validator: (value) => (value ?? '').trim().isEmpty
                             ? 'Enter your first name.'
                             : null,
                       ),
                       const SizedBox(height: 12),
-                      TextFormField(
-                        controller: lastNameController,
-                        decoration: fieldDecoration('Last Name'),
+                      _textField(
+                        'Last Name',
+                        controller: _lastName,
                         validator: (value) => (value ?? '').trim().isEmpty
                             ? 'Enter your last name.'
                             : null,
                       ),
                       const SizedBox(height: 12),
                     ],
-                    TextFormField(
-                      controller: emailController,
+                    _textField(
+                      'Email Address',
+                      controller: _email,
                       keyboardType: TextInputType.emailAddress,
-                      decoration: fieldDecoration('Email Address'),
+                      submitOnEnter: !showProfileFields,
                       validator: (value) {
                         final email = (value ?? '').trim();
                         final pattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-
                         return pattern.hasMatch(email)
                             ? null
                             : 'Enter a valid email address.';
@@ -534,37 +688,32 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                     ),
                     if (showProfileFields) ...[
                       const SizedBox(height: 12),
-                      TextFormField(
-                        controller: mobileController,
+                      _textField(
+                        'Mobile Number (Optional)',
+                        controller: _mobile,
                         keyboardType: TextInputType.phone,
-                        decoration: fieldDecoration('Mobile Number (Optional)'),
                       ),
                       const SizedBox(height: 12),
                       FormField<DateTime>(
-                        initialValue: birthDate,
-                        validator: (_) => signUp && birthDate == null
+                        initialValue: _birthDate,
+                        validator: (value) => signUp && value == null
                             ? 'Select your date of birth.'
                             : null,
                         builder: (field) => InkWell(
                           borderRadius: BorderRadius.circular(14),
-                          onTap: () async {
-                            await pickBirthDate();
-                            if (!mounted || !field.mounted) return;
-                            field.didChange(birthDate);
-                          },
+                          onTap: _submitting ? null : () => _pickBirthDate(field),
                           child: InputDecorator(
                             isEmpty: selectedDate == null,
-                            decoration: fieldDecoration(
+                            decoration: _fieldDecoration(
                               'Date of Birth',
-                              suffixIcon: const Icon(
-                                Icons.calendar_today_outlined,
-                              ),
+                              suffixIcon: const Icon(Icons.calendar_today),
                             ).copyWith(errorText: field.errorText),
                             child: Text(
                               selectedDate == null
                                   ? ''
                                   : MaterialLocalizations.of(context)
                                   .formatCompactDate(selectedDate),
+                              style: _inputStyle,
                             ),
                           ),
                         ),
@@ -572,59 +721,77 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                     ],
                     if (!editing) ...[
                       const SizedBox(height: 12),
-                      TextFormField(
-                        controller: passwordController,
-                        obscureText: hidePassword,
-                        decoration: fieldDecoration(
-                          'Password',
-                          suffixIcon: IconButton(
-                            tooltip: hidePassword
-                                ? 'Show password'
-                                : 'Hide password',
-                            icon: Icon(
-                              hidePassword
-                                  ? Icons.visibility
-                                  : Icons.visibility_off,
-                            ),
-                            onPressed: () {
-                              setState(() {
-                                hidePassword = !hidePassword;
-                              });
-                            },
+                      _textField(
+                        'Password',
+                        controller: _password,
+                        obscureText: _hidePassword,
+                        submitOnEnter: !signUp,
+                        suffixIcon: IconButton(
+                          tooltip:
+                          _hidePassword ? 'Show password' : 'Hide password',
+                          icon: Icon(
+                            _hidePassword
+                                ? Icons.visibility
+                                : Icons.visibility_off,
                           ),
+                          onPressed: () {
+                            setState(() => _hidePassword = !_hidePassword);
+                          },
                         ),
-                        validator: (value) => (value ?? '').length < 8
-                            ? 'Enter at least 8 characters.'
-                            : null,
+                        validator: (value) {
+                          final password = value ?? '';
+                          if (password.isEmpty) {
+                            return 'Enter your password.';
+                          }
+                          if (signUp && password.length < 8) {
+                            return 'Enter at least 8 characters.';
+                          }
+                          return null;
+                        },
                       ),
                     ],
                     if (signUp) ...[
                       const SizedBox(height: 12),
-                      TextFormField(
-                        obscureText: hidePassword,
-                        decoration: fieldDecoration('Confirm Password'),
-                        validator: (value) => value != passwordController.text
-                            ? 'Passwords do not match.'
-                            : null,
+                      _textField(
+                        'Confirm Password',
+                        obscureText: _hidePassword,
+                        submitOnEnter: true,
+                        validator: (value) {
+                          if ((value ?? '').isEmpty) {
+                            return 'Confirm your password.';
+                          }
+                          if (value != _password.text) {
+                            return 'Passwords do not match.';
+                          }
+                          return null;
+                        },
                       ),
                     ],
                     const SizedBox(height: 20),
                     FilledButton(
                       style: accountButtonStyle(),
-                      onPressed: submit,
+                      onPressed: _submitting ? null : _submit,
                       child: Text(buttonLabel),
                     ),
                     if (!editing)
                       TextButton(
                         style: TextButton.styleFrom(
                           foregroundColor: Colors.white,
+                          textStyle: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                        onPressed:
-                        signUp ? () => Navigator.pop(context) : openSignUp,
+                        onPressed: _submitting
+                            ? null
+                            : signUp
+                            ? () => Navigator.of(context).maybePop()
+                            : _openSignUp,
                         child: Text(
                           signUp
                               ? 'Already have an account? Sign In'
                               : 'Don’t have an account? Sign Up',
+                          textAlign: TextAlign.center,
                         ),
                       ),
                   ],
@@ -636,4 +803,145 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
       ),
     );
   }
+}
+
+final _accounts = _LocalAccountRepository();
+
+class _LocalAccountRepository {
+  static const _table = 'accounts';
+  Future<Database>? _opening;
+
+  Future<Database> _database() async {
+    try {
+      return await (_opening ??= _open());
+    } catch (_) {
+      _opening = null;
+      rethrow;
+    }
+  }
+
+  Future<Database> _open() async {
+    final folder = await getDatabasesPath();
+
+    return openDatabase(
+      '$folder/sportready_accounts.db',
+      version: 1,
+      onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE accounts (
+            email TEXT PRIMARY KEY NOT NULL,
+            first_name TEXT NOT NULL,
+            last_name TEXT NOT NULL,
+            mobile TEXT NOT NULL,
+            birth_date TEXT,
+            salt TEXT NOT NULL,
+            password_hash TEXT NOT NULL
+          )
+        ''');
+      },
+    );
+  }
+
+  Map<String, Object?> _profileValues(AthleteProfile profile) {
+    return {
+      'email': profile.email,
+      'first_name': profile.firstName,
+      'last_name': profile.lastName,
+      'mobile': profile.mobile,
+      'birth_date': profile.birthDate?.toIso8601String(),
+    };
+  }
+
+  Future<String?> register(AthleteProfile profile, String password) async {
+    final db = await _database();
+    final random = Random.secure();
+    final salt = List<int>.generate(16, (_) => random.nextInt(256));
+    final hash = await compute(_hashPassword, (password, salt));
+
+    try {
+      await db.insert(_table, {
+        ..._profileValues(profile),
+        'salt': base64Encode(salt),
+        'password_hash': base64Encode(hash),
+      });
+      return null;
+    } on DatabaseException catch (error) {
+      if (error.isUniqueConstraintError()) {
+        return 'An account already uses this email.';
+      }
+      rethrow;
+    }
+  }
+
+  Future<AthleteProfile?> signIn(String email, String password) async {
+    final db = await _database();
+    final rows = await db.query(
+      _table,
+      where: 'email = ?',
+      whereArgs: [email],
+      limit: 1,
+    );
+
+    if (rows.isEmpty) return null;
+
+    final row = rows.single;
+    final salt = base64Decode(row['salt'] as String);
+    final expected = base64Decode(row['password_hash'] as String);
+    final actual = await compute(_hashPassword, (password, salt));
+
+    if (expected.length != actual.length) return null;
+
+    var difference = 0;
+    for (var index = 0; index < actual.length; index++) {
+      difference |= expected[index] ^ actual[index];
+    }
+
+    if (difference != 0) return null;
+
+    final birthDate = row['birth_date'] as String?;
+    return AthleteProfile(
+      firstName: row['first_name'] as String,
+      lastName: row['last_name'] as String,
+      email: row['email'] as String,
+      mobile: row['mobile'] as String,
+      birthDate: birthDate == null ? null : DateTime.parse(birthDate),
+    );
+  }
+
+  Future<String?> updateProfile(
+      String previousEmail,
+      AthleteProfile profile,
+      ) async {
+    final db = await _database();
+
+    try {
+      final changed = await db.update(
+        _table,
+        _profileValues(profile),
+        where: 'email = ?',
+        whereArgs: [previousEmail.trim().toLowerCase()],
+      );
+
+      return changed == 0 ? 'This account is no longer available.' : null;
+    } on DatabaseException catch (error) {
+      if (error.isUniqueConstraintError()) {
+        return 'An account already uses this email.';
+      }
+      rethrow;
+    }
+  }
+}
+
+Future<List<int>> _hashPassword((String, List<int>) input) async {
+  final (password, salt) = input;
+  final algorithm = Pbkdf2(
+    macAlgorithm: Hmac.sha256(),
+    iterations: 600000,
+    bits: 256,
+  );
+  final key = await algorithm.deriveKeyFromPassword(
+    password: password,
+    nonce: salt,
+  );
+  return key.extractBytes();
 }
