@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'account_screens.dart';
 import 'find_doctor_screen.dart';
+import 'session_tracker_screen.dart';
 import 'training_history_screen.dart';
 import 'training_plan.dart';
 import 'training_planner_screen.dart';
@@ -10,7 +11,9 @@ const _navy = Color(0xFF101D36);
 const _cardText = Color(0xFF334155);
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  final VoidCallback? onOpenProfile;
+
+  const DashboardScreen({super.key, this.onOpenProfile});
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -18,9 +21,8 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> openScreen(Widget screen) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => screen),
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => screen),
     );
 
     if (!mounted) return;
@@ -88,7 +90,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required String title,
     required String detail,
     required IconData icon,
-    required Widget screen,
+    required VoidCallback? onTap,
   }) {
     final corners = BorderRadius.circular(18);
 
@@ -110,7 +112,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             border: Border.all(color: const Color(0xFFD6E5FA)),
           ),
           child: InkWell(
-            onTap: () => openScreen(screen),
+            onTap: onTap,
             child: Container(
               constraints: const BoxConstraints(minHeight: 106),
               padding: const EdgeInsets.all(12),
@@ -163,12 +165,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final today = DateUtils.dateOnly(DateTime.now());
     final dates = MaterialLocalizations.of(context);
 
-    final upcomingPlans = savedPlans.where((plan) {
-      return !plan.date.isBefore(today) && !finishedPlans.contains(plan);
-    }).toList();
-    upcomingPlans.sort((a, b) => a.date.compareTo(b.date));
+    final pendingPlans = savedPlans
+        .where((plan) => !finishedPlans.contains(plan))
+        .toList()
+      ..sort((first, second) => first.date.compareTo(second.date));
 
-    final nextPlan = upcomingPlans.isEmpty ? null : upcomingPlans.first;
+    final nextPlan = pendingPlans.isEmpty ? null : pendingPlans.first;
     final latestSession =
     completedSessions.isEmpty ? null : completedSessions.last;
 
@@ -253,12 +255,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               detail: nextPlan == null
                                   ? 'Tap to plan a practice'
                                   : '${nextPlan.sport}\n'
-                                  '${dates.formatFullDate(nextPlan.date)}',
+                                  '${dates.formatFullDate(nextPlan.date.toLocal())}',
                               icon: Icons.event_available_outlined,
                               background: profileBlue,
                               foreground: Colors.white,
                               onTap: () => openScreen(
-                                const TrainingPlannerScreen(),
+                                nextPlan == null
+                                    ? const TrainingPlannerScreen()
+                                    : SessionTrackerScreen(plan: nextPlan),
                               ),
                             ),
                           ),
@@ -292,8 +296,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               children: [
                                 activityCard(
                                   icon: Icons.calendar_today_outlined,
-                                  value: '${upcomingPlans.length}',
-                                  label: 'Upcoming plans',
+                                  value: '${pendingPlans.length}',
+                                  label: 'Pending plans',
                                 ),
                                 const SizedBox(width: 8),
                                 activityCard(
@@ -315,14 +319,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       title: 'Training Planner',
                                       detail: 'Plan a practice',
                                       icon: Icons.edit_calendar_outlined,
-                                      screen: const TrainingPlannerScreen(),
+                                      onTap: () => openScreen(
+                                        const TrainingPlannerScreen(),
+                                      ),
                                     ),
                                     const SizedBox(width: 10),
                                     quickAction(
                                       title: 'Training History',
                                       detail: historyDetail,
                                       icon: Icons.history,
-                                      screen: const TrainingHistoryScreen(),
+                                      onTap: () => openScreen(
+                                        const TrainingHistoryScreen(),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -334,14 +342,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       title: 'Find a Doctor',
                                       detail: 'Browse demo profiles',
                                       icon: Icons.medical_services_outlined,
-                                      screen: const FindDoctorScreen(),
+                                      onTap: () => openScreen(
+                                        const FindDoctorScreen(),
+                                      ),
                                     ),
                                     const SizedBox(width: 10),
                                     quickAction(
                                       title: 'Profile',
                                       detail: 'Open your profile',
                                       icon: Icons.person_outline,
-                                      screen: const ProfileScreen(),
+                                      onTap: widget.onOpenProfile,
                                     ),
                                   ],
                                 ),

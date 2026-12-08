@@ -35,6 +35,13 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
   bool _saving = false;
   bool _historySaved = false;
 
+  DateTime get _practiceDate => DateUtils.dateOnly(widget.plan.date.toLocal());
+
+  bool get _isBeforePracticeDate {
+    final today = DateUtils.dateOnly(DateTime.now());
+    return today.isBefore(_practiceDate);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -62,10 +69,14 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
   }
 
   void _startTimer() {
+    if (_isBeforePracticeDate) {
+      setState(() {});
+      return;
+    }
+
     if (_selectedDrill == null || _stopwatch.isRunning) return;
 
     setState(() => _stopwatch.start());
-
     _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -86,9 +97,13 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
   }
 
   void _completeDrill() {
+    if (_isBeforePracticeDate) {
+      setState(() {});
+      return;
+    }
+
     final drill = _selectedDrill;
     final seconds = _stopwatch.elapsed.inSeconds;
-
     if (drill == null || seconds == 0) return;
 
     _refreshTimer?.cancel();
@@ -113,11 +128,16 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
       return;
     }
 
+    if (_isBeforePracticeDate) {
+      setState(() {});
+      return;
+    }
+
     setState(() => _saving = true);
     final plan = widget.plan;
 
     try {
-      // Retry only the plan update if History was already saved.
+      // Retry only the plan update if the session was already saved.
       if (!_historySaved) {
         await _sessionRepository.saveSession(
           sport: plan.sport,
@@ -133,7 +153,8 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
 
       setState(() => _saving = false);
       final message = _historySaved
-          ? 'The session is in History. Tap Save Session again to mark the plan complete.'
+          ? 'The session is in History. Tap Save Session again to mark '
+          'the plan complete.'
           : 'Could not save the session. Please try again.';
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -161,14 +182,13 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
   Widget _buildDrillTile(String name, int plannedMinutes) {
     final recordedSeconds = _completedSeconds[name];
     final isSelected = _selectedDrill == name;
-    final corners = BorderRadius.circular(14);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: isSelected ? _lightBlue : Colors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: corners,
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: isSelected ? _blue : _border),
         ),
         clipBehavior: Clip.antiAlias,
@@ -184,10 +204,7 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
           ),
           title: Text(
             name,
-            style: const TextStyle(
-              color: _navy,
-              fontWeight: FontWeight.w600,
-            ),
+            style: const TextStyle(color: _navy, fontWeight: FontWeight.w600),
           ),
           subtitle: Text(
             recordedSeconds == null
@@ -206,6 +223,61 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final sportTitle = Text(
+      widget.plan.sport,
+      style: const TextStyle(
+        color: _darkBlue,
+        fontSize: 22,
+        fontWeight: FontWeight.bold,
+      ),
+    );
+
+    if (_isBeforePracticeDate) {
+      final dateLabel =
+      MaterialLocalizations.of(context).formatFullDate(_practiceDate);
+
+      return SportsPageLayout(
+        title: 'Session Tracker',
+        imagePath: 'assets/images/dashboard_sports.png',
+        children: [
+          sportTitle,
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: _lightBlue,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: _border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.event_outlined, color: _blue),
+                const SizedBox(height: 8),
+                Text(
+                  'Scheduled for $dateLabel',
+                  style: const TextStyle(
+                    color: _darkBlue,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'You can start this practice on its scheduled date.',
+                  style: TextStyle(color: _navy),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            child: const Text('Go back'),
+          ),
+        ],
+      );
+    }
+
     final drills = widget.plan.minutesByDrill;
     final totalSeconds = _stopwatch.elapsed.inSeconds;
     final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
@@ -222,14 +294,7 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
       title: 'Session Tracker',
       imagePath: 'assets/images/dashboard_sports.png',
       children: [
-        Text(
-          widget.plan.sport,
-          style: const TextStyle(
-            color: _darkBlue,
-            fontSize: 22,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        sportTitle,
         const SizedBox(height: 4),
         Text(
           '${_completedSeconds.length} of ${drills.length} drills completed',

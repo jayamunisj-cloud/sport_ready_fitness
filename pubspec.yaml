@@ -58,6 +58,7 @@ flutter:
     - assets/images/welcome_runner.jpg
     - assets/images/dashboard_sports.png
     - assets/images/Find_a_doctor.jpg
+    - assets/sql/
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.

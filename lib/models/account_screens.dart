@@ -49,23 +49,85 @@ ButtonStyle accountButtonStyle() {
   );
 }
 
-Future<void> _showAccountPopup(
+Future<bool> _showAccountPopup(
     BuildContext context,
     String title,
-    String message,
-    ) async {
-  await showDialog<void>(
+    String message, {
+      bool confirm = false,
+    }) async {
+  final result = await showDialog<bool>(
     context: context,
-    barrierDismissible: false,
+    barrierDismissible: !confirm,
     builder: (dialogContext) => AlertDialog(
-      title: Text(title),
-      content: Text(message, style: const TextStyle(fontSize: 16)),
+      scrollable: true,
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(
+          color: _darkBlue,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      content: Text(
+        message,
+        style: const TextStyle(color: _navy, fontSize: 15, height: 1.4),
+      ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(),
+        if (confirm)
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: _darkBlue),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+        FilledButton(
+          style: accountButtonStyle().copyWith(
+            minimumSize: const WidgetStatePropertyAll(Size(80, 44)),
+          ),
+          onPressed: () => Navigator.of(dialogContext).pop(true),
           child: const Text('OK'),
         ),
       ],
+    ),
+  );
+
+  return result == true;
+}
+
+InputDecoration _accountField(
+    String label, {
+      String? hint,
+      Widget? suffixIcon,
+      bool onPhoto = false,
+    }) {
+  final corners = BorderRadius.circular(14);
+
+  return InputDecoration(
+    labelText: label.isEmpty ? null : label,
+    hintText: hint,
+    labelStyle: const TextStyle(color: _muted),
+    floatingLabelStyle: const TextStyle(
+      color: _darkBlue,
+      fontWeight: FontWeight.w700,
+    ),
+    filled: true,
+    fillColor: Colors.white,
+    suffixIcon: suffixIcon,
+    errorStyle: TextStyle(
+      color: onPhoto ? Colors.white : const Color(0xFFB91C1C),
+    ),
+    errorMaxLines: 2,
+    border: OutlineInputBorder(borderRadius: corners),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: corners,
+      borderSide: const BorderSide(color: _fieldBorder),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: corners,
+      borderSide: const BorderSide(color: profileBlue, width: 2),
     ),
   );
 }
@@ -111,7 +173,11 @@ class ProfileScreen extends StatefulWidget {
   final AthleteProfile? initialProfile;
   final VoidCallback? onBack;
 
-  const ProfileScreen({super.key, this.initialProfile, this.onBack});
+  const ProfileScreen({
+    super.key,
+    this.initialProfile,
+    this.onBack,
+  });
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -126,11 +192,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _profile = widget.initialProfile;
   }
 
+  @override
+  void didUpdateWidget(covariant ProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialProfile != widget.initialProfile) {
+      _profile = widget.initialProfile;
+    }
+  }
+
   void _showProfile(AthleteProfile profile) {
     setState(() => _profile = profile);
   }
 
   Future<void> _editProfile(AthleteProfile profile) async {
+    final account = TrainingAccount.current;
+    if (account == null) return;
+
     final updated = await Navigator.of(context).push<AthleteProfile>(
       MaterialPageRoute<AthleteProfile>(
         builder: (pageContext) => AccountFormScreen(
@@ -141,13 +218,46 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
 
-    if (!mounted || updated == null) return;
+    if (!mounted || !account.isCurrent || updated == null) return;
     _showProfile(updated);
+  }
+
+  Future<void> _changePassword() async {
+    final account = TrainingAccount.current;
+    if (account == null) return;
+
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => const _ChangePasswordScreen(),
+      ),
+    );
+
+    if (!mounted || !account.isCurrent || changed != true) return;
+
+    await _showAccountPopup(
+      context,
+      'Password updated',
+      'Use your new password the next time you sign in.',
+    );
+  }
+
+  Future<void> _showMyTrainingRecords() async {
+    if (TrainingAccount.current == null) return;
+
+    final planCount = TrainingPlanRepository().plans.length;
+    final sessionCount = completedSessions.length;
+
+    await _showAccountPopup(
+      context,
+      'My training records',
+      'Saved training plans: $planCount\n'
+          'Completed sessions: $sessionCount',
+    );
   }
 
   void _logOut() {
     _clearTrainingAccount();
-    Navigator.of(context).pushAndRemoveUntil(
+    Navigator.of(context).pushAndRemoveUntil<void>(
       MaterialPageRoute<void>(builder: (_) => const WelcomeScreen()),
           (_) => false,
     );
@@ -165,7 +275,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final profile = _profile;
-    if (profile == null) {
+    if (profile == null || TrainingAccount.current == null) {
       return AccountFormScreen(
         createAccount: false,
         onSubmit: _showProfile,
@@ -212,10 +322,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Container(
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
                         gradient: const LinearGradient(
                           colors: [_darkBlue, profileBlue],
                         ),
-                        borderRadius: BorderRadius.circular(20),
                       ),
                       child: const Row(
                         children: [
@@ -322,12 +432,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const SizedBox(height: 8),
                     OutlinedButton(
                       style: actionStyle,
-                      onPressed: () => _showAccountPopup(
-                        context,
-                        'Change Password',
-                        'Password changes are currently unavailable.',
-                      ),
+                      onPressed: _changePassword,
                       child: const Text('Change Password'),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      style: actionStyle,
+                      onPressed: _showMyTrainingRecords,
+                      icon: const Icon(Icons.history),
+                      label: const Text('My training records'),
                     ),
                     const SizedBox(height: 8),
                     FilledButton(
@@ -374,8 +487,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
   bool _hidePassword = true;
   bool _submitting = false;
 
-  bool get _isActive =>
-      mounted && ModalRoute.of(context)?.isCurrent != false;
+  bool get _isActive => mounted && ModalRoute.of(context)?.isCurrent != false;
 
   @override
   void initState() {
@@ -403,13 +515,13 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
   Future<void> _pickBirthDate(FormFieldState<DateTime> field) async {
     final today = DateUtils.dateOnly(DateTime.now());
     final earliest = DateTime(1900);
-    final current = _birthDate ?? today;
-    final initialDate =
-    current.isBefore(earliest) || current.isAfter(today) ? today : current;
+    final current = DateUtils.dateOnly(_birthDate ?? today);
 
     final selected = await showDatePicker(
       context: context,
-      initialDate: initialDate,
+      initialDate: current.isBefore(earliest) || current.isAfter(today)
+          ? today
+          : current,
       firstDate: earliest,
       lastDate: today,
       initialDatePickerMode: DatePickerMode.year,
@@ -439,7 +551,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
   }
 
   Future<void> _openSignUp() async {
-    final profile = await Navigator.of(context).push<AthleteProfile>(
+    final created = await Navigator.of(context).push<AthleteProfile>(
       MaterialPageRoute<AthleteProfile>(
         builder: (pageContext) => AccountFormScreen(
           createAccount: true,
@@ -448,9 +560,9 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
       ),
     );
 
-    if (!mounted || profile == null) return;
+    if (!mounted || created == null) return;
     _formKey.currentState?.reset();
-    _email.text = profile.email;
+    _email.clear();
     _password.clear();
   }
 
@@ -461,8 +573,8 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _submitting = true);
 
-    final creatingAccount = widget.createAccount;
     final existing = widget.existingProfile;
+    final creatingAccount = widget.createAccount;
     TrainingAccount? startedAccount;
 
     try {
@@ -487,6 +599,16 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
           birthDate: _birthDate,
         );
 
+        if (existing != null) {
+          final confirmed = await _showAccountPopup(
+            context,
+            'Save profile changes?',
+            'Do you want to save your updated profile details?',
+            confirm: true,
+          );
+          if (!_isActive || !confirmed) return;
+        }
+
         final error = existing == null
             ? await _accounts.register(profile, password)
             : await _accounts.updateProfile(existing.email, profile);
@@ -496,7 +618,9 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
         if (error != null) {
           await _showAccountPopup(
             context,
-            creatingAccount ? 'Could not create account' : 'Could not save profile',
+            creatingAccount
+                ? 'Could not create account'
+                : 'Could not save profile',
             error,
           );
           return;
@@ -506,7 +630,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
           await _showAccountPopup(
             context,
             'Account created',
-            'Your account was saved on this device. You can now sign in.',
+            'Sign in with your email and password to continue.',
           );
         }
 
@@ -545,7 +669,6 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
 
       final messenger = ScaffoldMessenger.maybeOf(context);
       final profile = authenticated.profile;
-
       _password.clear();
       widget.onSubmit(profile);
 
@@ -554,15 +677,16 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
           return;
         }
 
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text('Welcome, ${profile.firstName}!'),
-            backgroundColor: _darkBlue,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 3),
-          ),
-        );
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Welcome, ${profile.firstName}!'),
+              backgroundColor: _darkBlue,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 3),
+            ),
+          );
       });
     } catch (_) {
       if (startedAccount != null) {
@@ -570,49 +694,16 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
         _clearTrainingAccount();
       }
 
-      if (!_isActive) return;
-      await _showAccountPopup(
-        context,
-        'Could not access your account',
-        'Please try again.',
-      );
+      if (_isActive) {
+        await _showAccountPopup(
+          context,
+          'Could not access your account',
+          'Please try again.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
-  }
-
-  InputDecoration _fieldDecoration(String label, {Widget? suffixIcon}) {
-    final editing = widget.existingProfile != null;
-
-    return InputDecoration(
-      label: ColoredBox(
-        color: Colors.white,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(label),
-        ),
-      ),
-      labelStyle: const TextStyle(color: _navy, fontSize: 16),
-      floatingLabelStyle: const TextStyle(
-        color: _darkBlue,
-        fontSize: 18,
-        fontWeight: FontWeight.w700,
-      ),
-      filled: true,
-      fillColor: Colors.white,
-      suffixIcon: suffixIcon,
-      errorStyle: TextStyle(
-        color: editing ? const Color(0xFFB91C1C) : Colors.white,
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
-      ),
-      errorMaxLines: 3,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: _fieldBorder),
-      ),
-    );
   }
 
   Widget _textField(
@@ -627,13 +718,17 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
     final field = TextFormField(
       controller: controller,
       readOnly: _submitting,
-      style: const TextStyle(color: _navy, fontSize: 16),
       keyboardType: keyboardType,
       obscureText: obscureText,
+      style: const TextStyle(color: _navy, fontSize: 16),
       textInputAction:
       submitOnEnter ? TextInputAction.done : TextInputAction.next,
       onFieldSubmitted: submitOnEnter ? (_) => _submit() : null,
-      decoration: _fieldDecoration(label, suffixIcon: suffixIcon),
+      decoration: _accountField(
+        label,
+        suffixIcon: suffixIcon,
+        onPhoto: widget.existingProfile == null,
+      ),
       validator: validator,
     );
 
@@ -654,66 +749,28 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
     );
   }
 
-  Widget _birthDateField(bool signUp) {
-    final date = _birthDate;
-
-    return FormField<DateTime>(
-      initialValue: date,
-      validator: (value) =>
-      signUp && value == null ? 'Select your date of birth.' : null,
-      builder: (field) => InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: _submitting ? null : () => _pickBirthDate(field),
-        child: InputDecorator(
-          isEmpty: date == null,
-          decoration: _fieldDecoration(
-            'Date of Birth',
-            suffixIcon: const Icon(Icons.calendar_today),
-          ).copyWith(errorText: field.errorText),
-          child: Text(
-            date == null
-                ? ''
-                : MaterialLocalizations.of(context).formatCompactDate(date),
-            style: const TextStyle(color: _navy, fontSize: 16),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final signUp = widget.createAccount;
     final editing = widget.existingProfile != null;
     final showProfileFields = signUp || editing;
-    final title = editing
-        ? 'Edit Profile'
-        : signUp
-        ? 'Create Your Account'
-        : 'SportReady Fitness';
-    final buttonLabel = editing
-        ? 'Save Changes'
-        : signUp
-        ? 'Create Account'
-        : 'Sign In';
+    final birthDate = _birthDate;
 
     final form = SafeArea(
       top: !editing,
       child: Form(
         key: _formKey,
-        autovalidateMode: AutovalidateMode.disabled,
         child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            editing ? 12 : showProfileFields ? 60 : 64,
-            20,
-            24,
-          ),
+          padding: EdgeInsets.fromLTRB(20, editing ? 12 : 60, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                title,
+                editing
+                    ? 'Edit Profile'
+                    : signUp
+                    ? 'Create Your Account'
+                    : 'SportReady Fitness',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: editing ? _darkBlue : Colors.white,
@@ -757,8 +814,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                 submitOnEnter: !showProfileFields,
                 validator: (value) {
                   final email = (value ?? '').trim();
-                  final pattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-                  return pattern.hasMatch(email)
+                  return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)
                       ? null
                       : 'Enter a valid email address.';
                 },
@@ -771,7 +827,30 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                   keyboardType: TextInputType.phone,
                 ),
                 const SizedBox(height: 12),
-                _birthDateField(signUp),
+                FormField<DateTime>(
+                  initialValue: birthDate,
+                  validator: (value) => signUp && value == null
+                      ? 'Select your date of birth.'
+                      : null,
+                  builder: (field) => InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: _submitting ? null : () => _pickBirthDate(field),
+                    child: InputDecorator(
+                      isEmpty: birthDate == null,
+                      decoration: _accountField(
+                        'Date of Birth',
+                        suffixIcon: const Icon(Icons.calendar_today),
+                        onPhoto: !editing,
+                      ).copyWith(errorText: field.errorText),
+                      child: Text(
+                        birthDate == null
+                            ? ''
+                            : MaterialLocalizations.of(context)
+                            .formatCompactDate(birthDate),
+                      ),
+                    ),
+                  ),
+                ),
               ],
               if (!editing) ...[
                 const SizedBox(height: 12),
@@ -816,7 +895,15 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
               FilledButton(
                 style: accountButtonStyle(),
                 onPressed: _submitting ? null : _submit,
-                child: Text(_submitting ? 'Please wait…' : buttonLabel),
+                child: Text(
+                  _submitting
+                      ? 'Please wait…'
+                      : editing
+                      ? 'Save Changes'
+                      : signUp
+                      ? 'Create Account'
+                      : 'Sign In',
+                ),
               ),
               if (!editing)
                 TextButton(
@@ -853,6 +940,195 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
   }
 }
 
+class _ChangePasswordScreen extends StatefulWidget {
+  const _ChangePasswordScreen();
+
+  @override
+  State<_ChangePasswordScreen> createState() => _ChangePasswordScreenState();
+}
+
+class _ChangePasswordScreenState extends State<_ChangePasswordScreen> {
+  static const _minimumLength = 12;
+
+  final _formKey = GlobalKey<FormState>();
+  final _currentPassword = TextEditingController();
+  final _newPassword = TextEditingController();
+  final _confirmation = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _currentPassword.dispose();
+    _newPassword.dispose();
+    _confirmation.dispose();
+    super.dispose();
+  }
+
+  Future<void> _updatePassword() async {
+    if (_saving || _formKey.currentState?.validate() != true) return;
+
+    final current = _currentPassword.text;
+    final replacement = _newPassword.text;
+    FocusScope.of(context).unfocus();
+    setState(() => _saving = true);
+
+    try {
+      final error = await _accounts.changePassword(current, replacement);
+      if (!mounted) return;
+
+      if (error != null) {
+        await _showAccountPopup(context, 'Could not update password', error);
+        return;
+      }
+
+      Navigator.of(context).pop(true);
+    } catch (_) {
+      if (!mounted) return;
+      await _showAccountPopup(
+        context,
+        'Could not update password',
+        'Please try again.',
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Widget _passwordField({
+    required String label,
+    required String hint,
+    required TextEditingController controller,
+    required FormFieldValidator<String> validator,
+    bool last = false,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(color: _navy, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: controller,
+          readOnly: _saving,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          textInputAction: last ? TextInputAction.done : TextInputAction.next,
+          onFieldSubmitted: last ? (_) => _updatePassword() : null,
+          validator: validator,
+          decoration: _accountField('', hint: hint),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_saving,
+      child: Scaffold(
+        backgroundColor: profileBackground,
+        appBar: AppBar(
+          backgroundColor: profileBackground,
+          foregroundColor: _darkBlue,
+          surfaceTintColor: Colors.transparent,
+        ),
+        body: SafeArea(
+          top: false,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Form(
+                key: _formKey,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Change Password',
+                        style: TextStyle(
+                          color: _darkBlue,
+                          fontSize: 28,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      _passwordField(
+                        label: 'Current Password',
+                        hint: 'Enter current password',
+                        controller: _currentPassword,
+                        validator: (value) => (value ?? '').isEmpty
+                            ? 'Enter your current password.'
+                            : null,
+                      ),
+                      const SizedBox(height: 18),
+                      _passwordField(
+                        label: 'New Password',
+                        hint: 'Enter new password',
+                        controller: _newPassword,
+                        validator: (value) {
+                          final password = value ?? '';
+                          if (password.trim().isEmpty ||
+                              password.length < _minimumLength) {
+                            return 'Enter at least $_minimumLength characters.';
+                          }
+                          if (password == _currentPassword.text) {
+                            return 'Choose a different password.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      _passwordField(
+                        label: 'Confirm New Password',
+                        hint: 'Re-enter new password',
+                        controller: _confirmation,
+                        last: true,
+                        validator: (value) {
+                          if ((value ?? '').isEmpty) {
+                            return 'Confirm your new password.';
+                          }
+                          if (value != _newPassword.text) {
+                            return 'Passwords do not match.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Use a unique password with at least 12 characters.',
+                        style: TextStyle(color: _muted),
+                      ),
+                      const SizedBox(height: 24),
+                      FilledButton(
+                        style: accountButtonStyle(),
+                        onPressed: _saving ? null : _updatePassword,
+                        child: Text(_saving ? 'Updating…' : 'Update Password'),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        style: TextButton.styleFrom(foregroundColor: _darkBlue),
+                        onPressed: _saving
+                            ? null
+                            : () => Navigator.of(context).pop(false),
+                        child: const Text('Cancel'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 final _accounts = _LocalAccountRepository();
 
 class _LocalAccountRepository {
@@ -861,7 +1137,6 @@ class _LocalAccountRepository {
 
   Future<Database> _database() async {
     final opening = _opening ??= _open();
-
     try {
       return await opening;
     } catch (_) {
@@ -876,7 +1151,7 @@ class _LocalAccountRepository {
     return openDatabase(
       '$folder/sportready_accounts.db',
       version: 2,
-      onCreate: (db, version) async {
+      onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE accounts (
             email TEXT PRIMARY KEY NOT NULL,
@@ -890,7 +1165,7 @@ class _LocalAccountRepository {
           )
         ''');
       },
-      onUpgrade: (db, oldVersion, newVersion) async {
+      onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE accounts ADD COLUMN account_id TEXT');
           await db.execute(
@@ -904,29 +1179,23 @@ class _LocalAccountRepository {
     );
   }
 
-  Map<String, Object?> _profileValues(AthleteProfile profile) {
-    return {
-      'email': profile.email,
-      'first_name': profile.firstName,
-      'last_name': profile.lastName,
-      'mobile': profile.mobile,
-      'birth_date': profile.birthDate?.toIso8601String(),
-    };
-  }
+  Map<String, Object?> _profileValues(AthleteProfile profile) => {
+    'email': profile.email,
+    'first_name': profile.firstName,
+    'last_name': profile.lastName,
+    'mobile': profile.mobile,
+    'birth_date': profile.birthDate?.toIso8601String(),
+  };
 
   Future<String?> register(AthleteProfile profile, String password) async {
     final db = await _database();
-    final random = Random.secure();
-    final salt = List<int>.generate(16, (_) => random.nextInt(256));
-    final accountId = base64UrlEncode(
-      List<int>.generate(16, (_) => random.nextInt(256)),
-    );
+    final salt = _randomBytes();
     final hash = await compute(_hashPassword, (password, salt));
 
     try {
       await db.insert(_table, {
         ..._profileValues(profile),
-        'account_id': accountId,
+        'account_id': base64UrlEncode(_randomBytes()),
         'salt': base64Encode(salt),
         'password_hash': base64Encode(hash),
       });
@@ -954,20 +1223,9 @@ class _LocalAccountRepository {
     if (rows.isEmpty) return null;
 
     final row = rows.single;
-    final salt = base64Decode(row['salt'] as String);
-    final expected = base64Decode(row['password_hash'] as String);
-    final actual = await compute(_hashPassword, (password, salt));
-
-    if (expected.length != actual.length) return null;
-
-    var difference = 0;
-    for (var index = 0; index < actual.length; index++) {
-      difference |= expected[index] ^ actual[index];
-    }
-    if (difference != 0) return null;
+    if (!await _matchesPassword(row, password)) return null;
 
     final birthDate = row['birth_date'] as String?;
-
     return (
     accountId: row['account_id'] as String,
     profile: AthleteProfile(
@@ -1005,6 +1263,65 @@ class _LocalAccountRepository {
       rethrow;
     }
   }
+
+  Future<String?> changePassword(String current, String replacement) async {
+    final account = TrainingAccount.requireCurrent();
+    final db = await _database();
+
+    final rows = await db.query(
+      _table,
+      columns: ['salt', 'password_hash'],
+      where: 'account_id = ?',
+      whereArgs: [account.id],
+      limit: 1,
+    );
+
+    if (rows.isEmpty) return 'This account is no longer available.';
+
+    final row = rows.single;
+    if (!await _matchesPassword(row, current)) {
+      return 'Your current password is incorrect.';
+    }
+
+    final salt = _randomBytes();
+    final hash = await compute(_hashPassword, (replacement, salt));
+    if (!account.isCurrent) return 'The signed-in account changed.';
+
+    final changed = await db.update(
+      _table,
+      {
+        'salt': base64Encode(salt),
+        'password_hash': base64Encode(hash),
+      },
+      where: 'account_id = ? AND salt = ? AND password_hash = ?',
+      whereArgs: [account.id, row['salt'], row['password_hash']],
+    );
+
+    return changed == 1
+        ? null
+        : 'Your password changed during this request. Please try again.';
+  }
+
+  Future<bool> _matchesPassword(
+      Map<String, Object?> row,
+      String password,
+      ) async {
+    final salt = base64Decode(row['salt'] as String);
+    final expected = base64Decode(row['password_hash'] as String);
+    final actual = await compute(_hashPassword, (password, salt));
+    if (expected.length != actual.length) return false;
+
+    var difference = 0;
+    for (var index = 0; index < actual.length; index++) {
+      difference |= expected[index] ^ actual[index];
+    }
+    return difference == 0;
+  }
+}
+
+List<int> _randomBytes() {
+  final random = Random.secure();
+  return List<int>.generate(16, (_) => random.nextInt(256));
 }
 
 Future<List<int>> _hashPassword((String, List<int>) input) async {
@@ -1014,11 +1331,9 @@ Future<List<int>> _hashPassword((String, List<int>) input) async {
     iterations: 600000,
     bits: 256,
   );
-
   final key = await algorithm.deriveKeyFromPassword(
     password: password,
     nonce: salt,
   );
-
   return key.extractBytes();
 }

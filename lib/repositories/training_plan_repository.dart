@@ -1,11 +1,12 @@
 import 'dart:convert';
-
 import 'package:sqflite/sqflite.dart';
-
 import '../models/training_account.dart';
 import '../models/training_plan.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 class TrainingPlanRepository {
+  static const _databaseName = 'sportready_fitness.db';
+  static const _databaseVersion = 4;
   static const _table = 'training_plans';
   static const _ownedPlan = 'id = ? AND account_id = ?';
 
@@ -13,16 +14,34 @@ class TrainingPlanRepository {
   static Future<Database>? _database;
 
   List<TrainingPlan> get plans {
-    if (TrainingAccount.current == null) return const <TrainingPlan>[];
+    if (TrainingAccount.current == null) {
+      return const <TrainingPlan>[];
+    }
     return List<TrainingPlan>.unmodifiable(savedPlans);
   }
 
-  Future<Database> _openDatabase() async {
+  static Future<Database> getDatabase() async {
+    final opening = _database ??= _openDatabase();
+
+    try {
+      return await opening;
+    } catch (_) {
+      if (identical(_database, opening)) {
+        _database = null;
+      }
+      rethrow;
+    }
+  }
+
+  static Future<Database> _openDatabase() async {
     final directory = await getDatabasesPath();
 
     return openDatabase(
-      '$directory/sportready_fitness.db',
-      version: 3,
+      '$directory/$_databaseName',
+      version: _databaseVersion,
+      onConfigure: (database) async {
+        await database.execute('PRAGMA foreign_keys = ON');
+      },
       onCreate: (database, version) async {
         await database.execute('''
           CREATE TABLE $_table (
@@ -34,6 +53,14 @@ class TrainingPlanRepository {
             account_id TEXT
           )
         ''');
+
+        await _createSportsCatalog(database);
+        await database.execute(
+          await rootBundle.loadString('assets/sql/sports.sql'),
+        );
+        await database.execute(
+          await rootBundle.loadString('assets/sql/sport_drills.sql'),
+        );
       },
       onUpgrade: (database, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -49,24 +76,64 @@ class TrainingPlanRepository {
             ADD COLUMN account_id TEXT
           ''');
         }
+
+        if (oldVersion < 4) {
+          await _createSportsCatalog(database);
+        }
       },
     );
   }
 
-  Future<Database> _getDatabase() async {
-    final opening = _database ??= _openDatabase();
+  static Future<void> _createSportsCatalog(Database database) async {
+    await database.execute('''
+      CREATE TABLE IF NOT EXISTS sports (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        display_order INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
 
-    try {
-      return await opening;
-    } catch (_) {
-      if (identical(_database, opening)) _database = null;
-      rethrow;
+    await database.execute('''
+      CREATE TABLE IF NOT EXISTS sport_drills (
+        id INTEGER PRIMARY KEY,
+        sport_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        default_minutes INTEGER NOT NULL DEFAULT 5
+          CHECK (default_minutes > 0),
+        display_order INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (sport_id, name),
+        FOREIGN KEY (sport_id) REFERENCES sports(id) ON DELETE CASCADE
+      )
+    ''');
+  }
+
+  Future<Map<String, Map<String, int>>> loadSportsCatalog() async {
+    final database = await getDatabase();
+    final rows = await database.rawQuery('''
+      SELECT s.name AS sport_name,
+             d.name AS drill_name,
+             d.default_minutes
+      FROM sports AS s
+      INNER JOIN sport_drills AS d ON d.sport_id = s.id
+      ORDER BY s.display_order, s.name, d.display_order, d.id
+    ''');
+
+    final catalog = <String, Map<String, int>>{};
+
+    for (final row in rows) {
+      final sport = row['sport_name'] as String;
+      final drill = row['drill_name'] as String;
+      final minutes = row['default_minutes'] as int;
+
+      catalog.putIfAbsent(sport, () => <String, int>{})[drill] = minutes;
     }
+
+    return catalog;
   }
 
   Future<void> loadPlans() async {
     final account = TrainingAccount.requireCurrent();
-    final database = await _getDatabase();
+    final database = await getDatabase();
 
     final rows = await database.query(
       _table,
@@ -107,7 +174,7 @@ class TrainingPlanRepository {
 
   Future<bool> save(TrainingPlan plan, {TrainingPlan? editingPlan}) async {
     final account = TrainingAccount.requireCurrent();
-    final database = await _getDatabase();
+    final database = await getDatabase();
 
     if (!account.isCurrent) return false;
 
@@ -166,7 +233,7 @@ class TrainingPlanRepository {
       throw StateError('This training plan is no longer available.');
     }
 
-    final database = await _getDatabase();
+    final database = await getDatabase();
 
     if (!account.isCurrent) {
       throw StateError('The signed-in account changed.');
@@ -202,7 +269,7 @@ class TrainingPlanRepository {
       throw StateError('This training plan is no longer available.');
     }
 
-    final database = await _getDatabase();
+    final database = await getDatabase();
 
     if (!account.isCurrent) {
       throw StateError('The signed-in account changed.');

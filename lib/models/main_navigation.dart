@@ -31,7 +31,7 @@ class _MainNavigationState extends State<MainNavigation> {
       body: IndexedStack(
         index: selectedTab,
         children: [
-          DashboardScreen(),
+          DashboardScreen(onOpenProfile: () => _selectTab(3)),
           const TrainingPlannerScreen(),
           TrainingHistoryScreen(),
           ProfileScreen(

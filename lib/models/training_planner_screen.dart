@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../repositories/training_plan_repository.dart';
 import '../view_models/training_planner_view_model.dart';
 import 'session_tracker_screen.dart';
 import 'training_plan.dart';
@@ -20,36 +21,34 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
   static const _lightRed = Color(0xFFFFEEF0);
   static const _darkRed = Color(0xFFB42342);
 
-  static const _drillsBySport = <String, List<String>>{
-    'Football': ['Dribbling', 'Short passing', 'Shooting'],
-    'Badminton': ['Footwork', 'Short serves', 'Rally practice'],
-    'Cricket': ['Catching', 'Throwing', 'Batting practice'],
-    'Basketball': ['Dribbling', 'Layups', 'Free throws'],
-    'Volleyball': ['Serving', 'Passing', 'Setting'],
-    'Tennis': ['Forehand', 'Backhand', 'Serving'],
-    'Table Tennis': ['Forehand drive', 'Backhand push', 'Serving'],
-    'Swimming': ['Kickboard practice', 'Freestyle', 'Backstroke'],
-    'Running': ['Easy jog', 'Running strides', 'Cool-down walk'],
-    'Cycling': ['Easy cycling', 'Pedalling practice', 'Cool-down ride'],
-  };
-
+  final _repository = TrainingPlanRepository();
   final _viewModel = TrainingPlannerViewModel();
   final _scrollController = ScrollController();
-  final Map<String, String> _drillMinutes = {};
+  final _drillInputs = <String, String>{};
 
+  Map<String, Map<String, int>> _catalog = {};
   String? _selectedSport;
   DateTime? _selectedDate;
   TrainingPlan? _editingPlan;
   int _formVersion = 0;
-  bool _isWriting = false;
+  bool _loading = true;
+  bool _loadFailed = false;
+  bool _writing = false;
 
-  List<String> get _currentDrills {
+  Map<String, int> get _currentDrills {
     final plan = _editingPlan;
-    if (plan != null && plan.sport == _selectedSport) {
-      return plan.minutesByDrill.keys.toList();
+
+    if (plan != null && _selectedSport == plan.sport) {
+      return plan.minutesByDrill;
     }
 
-    return _drillsBySport[_selectedSport] ?? const <String>[];
+    return _catalog[_selectedSport] ?? const <String, int>{};
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCatalog();
   }
 
   @override
@@ -59,20 +58,67 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     super.dispose();
   }
 
-  Future<bool> _confirmPlanAction({
+  Future<void> _loadCatalog() async {
+    try {
+      final catalog = await _repository.loadSportsCatalog();
+      if (!mounted) return;
+
+      setState(() {
+        _catalog = catalog;
+        _loading = false;
+        _loadFailed = false;
+
+        final editingSport = _editingPlan?.sport;
+        if (_selectedSport != editingSport &&
+            !catalog.containsKey(_selectedSport)) {
+          _selectedSport = editingSport;
+          _drillInputs.clear();
+          _formVersion++;
+        } else if (_editingPlan == null) {
+          // Rebuild the fields so untouched defaults reflect the catalog.
+          _formVersion++;
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _loading = false;
+        _loadFailed = true;
+      });
+    }
+  }
+
+  Future<void> _refreshCatalog() async {
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
+
+    await _loadCatalog();
+  }
+
+  ThemeData _blueTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.copyWith(
+      colorScheme: theme.colorScheme.copyWith(
+        primary: _blue,
+        onPrimary: Colors.white,
+      ),
+    );
+  }
+
+  Future<bool> _confirm({
     required String title,
     required String message,
     bool deleting = false,
   }) async {
-    final confirmed = await showDialog<bool>(
+    final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        title: Text(
-          title,
-          style: const TextStyle(color: _darkBlue),
-        ),
+        title: Text(title, style: const TextStyle(color: _darkBlue)),
         content: Text(message),
         actions: [
           TextButton(
@@ -92,152 +138,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
       ),
     );
 
-    return confirmed == true;
-  }
-
-  Future<void> _pickPracticeDate() async {
-    final today = DateUtils.dateOnly(DateTime.now());
-    final lastDate = DateTime(today.year + 1, today.month, today.day);
-    var initialDate = _selectedDate ?? today;
-
-    if (initialDate.isBefore(today) || initialDate.isAfter(lastDate)) {
-      initialDate = today;
-    }
-
-    final pickedDate = await showDatePicker(
-      context: context,
-      initialDate: initialDate,
-      firstDate: today,
-      lastDate: lastDate,
-      builder: (dialogContext, child) {
-        final theme = Theme.of(dialogContext);
-
-        return Theme(
-          data: theme.copyWith(
-            colorScheme: theme.colorScheme.copyWith(
-              primary: _blue,
-              onPrimary: Colors.white,
-            ),
-            datePickerTheme: theme.datePickerTheme.copyWith(
-              headerBackgroundColor: _lightBlue,
-              headerForegroundColor: _darkBlue,
-              backgroundColor: Colors.white,
-              surfaceTintColor: Colors.transparent,
-              cancelButtonStyle: TextButton.styleFrom(
-                foregroundColor: _darkBlue,
-              ),
-              confirmButtonStyle: TextButton.styleFrom(
-                foregroundColor: _darkBlue,
-              ),
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
-
-    if (!mounted || pickedDate == null) return;
-    setState(() => _selectedDate = pickedDate);
-  }
-
-  Future<void> _savePlan() async {
-    if (_isWriting) return;
-
-    final editingPlan = _editingPlan;
-    final sport = _selectedSport;
-    final date = _selectedDate;
-    final drillInputs = {
-      for (final drill in _currentDrills) drill: _drillMinutes[drill] ?? '5',
-    };
-
-    FocusScope.of(context).unfocus();
-
-    if (editingPlan != null) {
-      final confirmed = await _confirmPlanAction(
-        title: 'Update training plan?',
-        message: 'Save your changes to this training plan?',
-      );
-
-      if (!mounted || !confirmed || _isWriting) return;
-    }
-
-    setState(() => _isWriting = true);
-
-    final error = await _viewModel.savePlan(
-      sport: sport,
-      date: date,
-      drillInputs: drillInputs,
-      editingPlan: editingPlan,
-    );
-
-    if (!mounted) return;
-
-    setState(() {
-      _isWriting = false;
-      if (error == null) {
-        _editingPlan = null;
-        _formVersion++;
-      }
-    });
-
-    _showMessage(
-      error ?? (editingPlan == null
-          ? 'Training plan saved.'
-          : 'Training plan updated.'),
-    );
-  }
-
-  void _editPlan(TrainingPlan plan) {
-    setState(() {
-      _editingPlan = plan;
-      _selectedSport = plan.sport;
-      _selectedDate = plan.date;
-      _drillMinutes
-        ..clear()
-        ..addEntries(
-          plan.minutesByDrill.entries.map(
-                (drill) => MapEntry(drill.key, drill.value.toString()),
-          ),
-        );
-      _formVersion++;
-    });
-
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      );
-    }
-  }
-
-  Future<void> _deletePlan(TrainingPlan plan) async {
-    if (_isWriting) return;
-
-    final date = MaterialLocalizations.of(context).formatMediumDate(plan.date);
-    final confirmed = await _confirmPlanAction(
-      title: 'Delete training plan?',
-      message: 'Remove the ${plan.sport} plan for $date? '
-          'Completed sessions will stay in Training History.',
-      deleting: true,
-    );
-
-    if (!mounted || !confirmed || _isWriting) return;
-
-    setState(() => _isWriting = true);
-
-    final error = await _viewModel.deletePlan(plan);
-    if (!mounted) return;
-
-    setState(() {
-      _isWriting = false;
-      if (error == null && _editingPlan == plan) {
-        _editingPlan = null;
-        _formVersion++;
-      }
-    });
-
-    _showMessage(error ?? 'Training plan deleted.');
+    return result == true;
   }
 
   void _showMessage(String message) {
@@ -251,18 +152,183 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
       );
   }
 
+  Future<void> _pickDate() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final lastDate = DateTime(today.year + 1, today.month, today.day);
+    var initialDate = DateUtils.dateOnly(_selectedDate ?? today);
+
+    if (initialDate.isBefore(today) || initialDate.isAfter(lastDate)) {
+      initialDate = today;
+    }
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: today,
+      lastDate: lastDate,
+      builder: (dialogContext, child) {
+        final theme = _blueTheme(dialogContext);
+
+        return Theme(
+          data: theme.copyWith(
+            datePickerTheme: theme.datePickerTheme.copyWith(
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              headerBackgroundColor: _lightBlue,
+              headerForegroundColor: _darkBlue,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+
+    if (!mounted || picked == null) return;
+    setState(() => _selectedDate = picked);
+  }
+
+  void _clearForm() {
+    _editingPlan = null;
+    _selectedSport = null;
+    _selectedDate = null;
+    _drillInputs.clear();
+    _formVersion++;
+  }
+
+  void _selectSport(String? sport) {
+    if (sport == null || sport == _selectedSport) return;
+
+    setState(() {
+      _selectedSport = sport;
+      _drillInputs.clear();
+      _formVersion++;
+    });
+  }
+
+  Future<void> _savePlan() async {
+    if (_writing) return;
+
+    final editingPlan = _editingPlan;
+    final sport = _selectedSport;
+    final date = _selectedDate;
+    final drillInputs = {
+      for (final drill in _currentDrills.entries)
+        drill.key: _drillInputs[drill.key] ?? drill.value.toString(),
+    };
+
+    FocusScope.of(context).unfocus();
+
+    if (editingPlan != null) {
+      final confirmed = await _confirm(
+        title: 'Update training plan?',
+        message: 'Save your changes to this training plan?',
+      );
+
+      if (!mounted || !confirmed || _writing) return;
+    }
+
+    setState(() => _writing = true);
+
+    String? error;
+    try {
+      error = await _viewModel.savePlan(
+        sport: sport,
+        date: date,
+        drillInputs: drillInputs,
+        editingPlan: editingPlan,
+      );
+    } catch (_) {
+      error = 'Could not save the training plan. Please try again.';
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      _writing = false;
+      if (error == null) _clearForm();
+    });
+
+    _showMessage(
+      error ??
+          (editingPlan == null
+              ? 'Training plan saved.'
+              : 'Training plan updated.'),
+    );
+  }
+
+  void _editPlan(TrainingPlan plan) {
+    setState(() {
+      _editingPlan = plan;
+      _selectedSport = plan.sport;
+      _selectedDate = plan.date;
+      _drillInputs.clear();
+      _formVersion++;
+    });
+
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  Future<void> _deletePlan(TrainingPlan plan) async {
+    if (_writing) return;
+
+    final date = MaterialLocalizations.of(context).formatMediumDate(plan.date);
+    final confirmed = await _confirm(
+      title: 'Delete training plan?',
+      message: 'Remove the ${plan.sport} plan for $date? '
+          'Completed sessions will stay in Training History.',
+      deleting: true,
+    );
+
+    if (!mounted || !confirmed || _writing) return;
+    setState(() => _writing = true);
+
+    String? error;
+    try {
+      error = await _viewModel.deletePlan(plan);
+    } catch (_) {
+      error = 'Could not delete the training plan. Please try again.';
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      _writing = false;
+      if (error == null && _editingPlan == plan) _clearForm();
+    });
+
+    _showMessage(error ?? 'Training plan deleted.');
+  }
+
+  bool _isFuturePlan(TrainingPlan plan) {
+    return DateUtils.dateOnly(plan.date)
+        .isAfter(DateUtils.dateOnly(DateTime.now()));
+  }
+
   Future<void> _openSession(TrainingPlan plan) async {
+    if (_isFuturePlan(plan)) {
+      final date = MaterialLocalizations.of(context).formatMediumDate(plan.date);
+      _showMessage('You can start this session on $date.');
+      return;
+    }
+
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => SessionTrackerScreen(plan: plan),
       ),
     );
 
-    if (!mounted) return;
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   Widget _buildSavedPlanCard(TrainingPlan plan, String dateLabel) {
+    final isFuture = _isFuturePlan(plan);
+
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       color: Colors.white,
@@ -288,32 +354,24 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              subtitle: Text(
-                dateLabel,
-                style: const TextStyle(color: Color(0xFF475569)),
+              subtitle: Text(dateLabel),
+              trailing: Icon(
+                isFuture ? Icons.lock_outline : Icons.chevron_right,
+                color: _blue,
               ),
-              trailing: const Icon(Icons.chevron_right, color: _blue),
-              onTap: _isWriting ? null : () => _openSession(plan),
+              onTap: _writing ? null : () => _openSession(plan),
             ),
-            const Divider(color: Color(0xFFE2E8F0)),
+            const Divider(color: _border),
             for (final drill in plan.minutesByDrill.entries)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 5),
                 child: Row(
                   children: [
-                    Expanded(
-                      child: Text(
-                        drill.key,
-                        style: const TextStyle(color: _navy),
-                      ),
-                    ),
+                    Expanded(child: Text(drill.key)),
                     const SizedBox(width: 12),
                     Text(
                       '${drill.value} min',
-                      style: const TextStyle(
-                        color: _navy,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ],
                 ),
@@ -329,7 +387,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
                       minimumSize: const Size(0, 48),
                       shape: const StadiumBorder(),
                     ),
-                    onPressed: _isWriting ? null : () => _editPlan(plan),
+                    onPressed: _writing ? null : () => _editPlan(plan),
                     child: const Text('Edit'),
                   ),
                 ),
@@ -342,7 +400,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
                       minimumSize: const Size(0, 48),
                       shape: const StadiumBorder(),
                     ),
-                    onPressed: _isWriting ? null : () => _deletePlan(plan),
+                    onPressed: _writing ? null : () => _deletePlan(plan),
                     child: const Text('Delete'),
                   ),
                 ),
@@ -354,23 +412,112 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     );
   }
 
+  Widget _buildForm(MaterialLocalizations dates) {
+    final selectedSport = _selectedSport;
+    final editingSport = _editingPlan?.sport;
+    final date = _selectedDate;
+    final drills = _currentDrills;
+    final sports = <String>{
+      ..._catalog.keys,
+      if (editingSport != null) editingSport,
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Select a sport',
+          style: TextStyle(color: _darkBlue, fontWeight: FontWeight.w600),
+        ),
+        DropdownButton<String>(
+          value: selectedSport,
+          hint: const Text('Choose a sport'),
+          isExpanded: true,
+          menuMaxHeight: 360,
+          dropdownColor: Colors.white,
+          items: [
+            for (final sport in sports)
+              DropdownMenuItem(value: sport, child: Text(sport)),
+          ],
+          onChanged: _writing || _loading || sports.isEmpty
+              ? null
+              : _selectSport,
+        ),
+        if (_loading)
+          const LinearProgressIndicator()
+        else if (_loadFailed)
+          const Text('Could not load sports. Tap refresh to try again.')
+        else if (_catalog.isEmpty)
+            const Text('No sports with drills have been added yet.'),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _darkBlue,
+              side: const BorderSide(color: _border),
+            ),
+            onPressed: _writing ? null : _pickDate,
+            icon: const Icon(Icons.calendar_today),
+            label: Text(
+              date == null ? 'Choose practice date' : dates.formatMediumDate(date),
+            ),
+          ),
+        ),
+        if (drills.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            _editingPlan == null ? 'Default drills' : 'Plan drills',
+            style: const TextStyle(
+              color: _darkBlue,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          for (final drill in drills.entries)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.check_circle_outline, color: _blue),
+              title: Text(drill.key),
+              trailing: SizedBox(
+                width: 80,
+                child: TextFormField(
+                  key: ValueKey('$_formVersion-$selectedSport-${drill.key}'),
+                  enabled: !_writing,
+                  initialValue:
+                  _drillInputs[drill.key] ?? drill.value.toString(),
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Minutes'),
+                  onChanged: (value) => _drillInputs[drill.key] = value,
+                ),
+              ),
+            ),
+        ],
+        const SizedBox(height: 16),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: _blue,
+            foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(48),
+          ),
+          onPressed: _writing || _loading || drills.isEmpty ? null : _savePlan,
+          child: Text(_editingPlan == null ? 'Save Plan' : 'Update Plan'),
+        ),
+        if (_editingPlan != null)
+          TextButton(
+            onPressed: _writing ? null : () => setState(_clearForm),
+            child: const Text('Cancel Edit'),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final drills = _currentDrills;
-    final date = _selectedDate;
     final dates = MaterialLocalizations.of(context);
     final plans = _viewModel.plans;
-    final sports = {..._drillsBySport.keys, ?_selectedSport};
-
-    final theme = Theme.of(context);
 
     return Theme(
-      data: theme.copyWith(
-        colorScheme: theme.colorScheme.copyWith(
-          primary: _blue,
-          onPrimary: Colors.white,
-        ),
-      ),
+      data: _blueTheme(context),
       child: Scaffold(
         backgroundColor: _navy,
         appBar: AppBar(
@@ -378,6 +525,13 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
           backgroundColor: _navy,
           foregroundColor: Colors.white,
           surfaceTintColor: Colors.transparent,
+          actions: [
+            IconButton(
+              tooltip: 'Refresh sports',
+              onPressed: _loading || _writing ? null : _refreshCatalog,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
         ),
         body: Stack(
           fit: StackFit.expand,
@@ -386,13 +540,15 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
               'assets/images/dashboard_sports.png',
               fit: BoxFit.cover,
               excludeFromSemantics: true,
+              errorBuilder: (context, error, stackTrace) =>
+              const ColoredBox(color: _navy),
             ),
             const ColoredBox(color: Color(0x66101D36)),
             SafeArea(
               top: false,
               child: SingleChildScrollView(
                 controller: _scrollController,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                padding: const EdgeInsets.all(16),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 480),
@@ -404,99 +560,9 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                      const Text(
-                        'Select a sport',
-                        style: TextStyle(
-                          color: _darkBlue,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      DropdownButton<String>(
-                        value: _selectedSport,
-                        hint: const Text('Choose a sport'),
-                        isExpanded: true,
-                        dropdownColor: Colors.white,
-                        items: [
-                          for (final sport in sports)
-                            DropdownMenuItem(value: sport, child: Text(sport)),
-                        ],
-                        onChanged: _isWriting
-                            ? null
-                            : (sport) {
-                          if (sport == null || sport == _selectedSport) {
-                            return;
-                          }
-
-                          setState(() {
-                            _selectedSport = sport;
-                            _drillMinutes.clear();
-                            _formVersion++;
-                          });
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: _darkBlue,
-                          side: const BorderSide(color: _border),
-                        ),
-                        onPressed: _isWriting ? null : _pickPracticeDate,
-                        icon: const Icon(Icons.calendar_today),
-                        label: Text(
-                          date == null
-                              ? 'Choose practice date'
-                              : dates.formatMediumDate(date),
-                        ),
-                      ),
-                      if (drills.isNotEmpty) ...[
-                        const SizedBox(height: 16),
-                        Text(
-                          _editingPlan == null ? 'Sample drills' : 'Plan drills',
-                          style: const TextStyle(
-                            color: _darkBlue,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        for (final drill in drills)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(
-                              Icons.check_circle_outline,
-                              color: _blue,
-                            ),
-                            title: Text(drill),
-                            trailing: SizedBox(
-                              width: 80,
-                              child: TextFormField(
-                                key: ValueKey(
-                                  '$_formVersion-$_selectedSport-$drill',
-                                ),
-                                enabled: !_isWriting,
-                                initialValue: _drillMinutes[drill] ?? '5',
-                                keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                  labelText: 'Minutes',
-                                ),
-                                onChanged: (value) =>
-                                _drillMinutes[drill] = value,
-                              ),
-                            ),
-                          ),
-                      ],
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _blue,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size.fromHeight(48),
-                        ),
-                        onPressed: _isWriting ? null : _savePlan,
-                        child: Text(
-                          _editingPlan == null ? 'Save Plan' : 'Update Plan',
-                        ),
-                      ),
+                          _buildForm(dates),
                           if (plans.isNotEmpty) ...[
                             const SizedBox(height: 24),
                             const Text(
@@ -514,16 +580,16 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
                                 dates.formatMediumDate(plan.date),
                               ),
                           ],
-                        ], // Column children
-                      ), // Column
-                    ), // Container
-                  ), // ConstrainedBox
-                ), // Center
-              ), // SingleChildScrollView
-            ), // SafeArea
-          ], // Stack children
-        ), // Stack
-      ), // Scaffold
-    ); // Theme
-  } // build
-} // _TrainingPlannerScreenState
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

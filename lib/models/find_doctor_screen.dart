@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:sqflite/sqflite.dart';
 
 class Doctor {
   final String id;
@@ -10,28 +12,60 @@ class Doctor {
   const Doctor(this.id, this.name, this.specialty, this.clinic, this.city);
 }
 
-const doctors = [
-  Doctor('DOC001', 'Dr. Amaya Fernando', 'Sports Medicine',
-      'SportReady Demo Clinic A', 'Colombo'),
-  Doctor('DOC002', 'Dr. Nuwan Perera', 'Orthopaedics',
-      'SportReady Demo Clinic B', 'Kandy'),
-  Doctor('DOC003', 'Dr. Kavindi Silva', 'Sports Medicine',
-      'SportReady Demo Clinic C', 'Galle'),
-  Doctor('DOC004', 'Dr. Ramesh Jayasinghe', 'Orthopaedics',
-      'SportReady Demo Clinic A', 'Colombo'),
-  Doctor('DOC005', 'Dr. Tharushi Dias', 'Rehabilitation Medicine',
-      'SportReady Demo Clinic D', 'Negombo'),
-  Doctor('DOC006', 'Dr. Nadeesha Perera', 'Sports Medicine',
-      'SportReady Demo Clinic B', 'Kandy'),
-  Doctor('DOC007', 'Dr. Kasun Silva', 'Orthopaedics',
-      'SportReady Demo Clinic C', 'Galle'),
-  Doctor('DOC008', 'Dr. Ishara Fernando', 'Rehabilitation Medicine',
-      'SportReady Demo Clinic A', 'Colombo'),
-  Doctor('DOC009', 'Dr. Dinuka Dias', 'Sports Medicine',
-      'SportReady Demo Clinic D', 'Negombo'),
-  Doctor('DOC010', 'Dr. Malini Jayasinghe', 'Orthopaedics',
-      'SportReady Demo Clinic D', 'Negombo'),
-];
+Future<List<Doctor>> _loadDoctors() async {
+  final folder = await getDatabasesPath();
+
+  final db = await openDatabase(
+    '$folder/sportready_doctors.db',
+    version: 2,
+    onConfigure: (db) async {
+      await db.execute('PRAGMA foreign_keys = ON');
+    },
+    onCreate: (db, version) async {
+      await db.execute('''
+        CREATE TABLE clinics (
+          id INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          city TEXT NOT NULL,
+          UNIQUE (name, city)
+        )
+      ''');
+
+      await db.execute('''
+        CREATE TABLE doctors (
+          id TEXT PRIMARY KEY NOT NULL,
+          name TEXT NOT NULL,
+          specialty TEXT NOT NULL,
+          clinic_id INTEGER NOT NULL REFERENCES clinics(id)
+        )
+      ''');
+
+      final clinicsSql = await rootBundle.loadString('assets/sql/clinics.sql');
+      final doctorsSql = await rootBundle.loadString('assets/sql/doctors.sql');
+
+      await db.execute(clinicsSql);
+      await db.execute(doctorsSql);
+    },
+  );
+
+  final rows = await db.rawQuery('''
+    SELECT d.id, d.name, d.specialty, c.name AS clinic, c.city
+    FROM doctors AS d
+    JOIN clinics AS c ON c.id = d.clinic_id
+    ORDER BY d.name COLLATE NOCASE, d.id
+  ''');
+
+  return [
+    for (final row in rows)
+      Doctor(
+        row['id'] as String,
+        row['name'] as String,
+        row['specialty'] as String,
+        row['clinic'] as String,
+        row['city'] as String,
+      ),
+  ];
+}
 
 class FindDoctorScreen extends StatefulWidget {
   const FindDoctorScreen({super.key});
@@ -48,15 +82,31 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
   static const _border = Color(0xFFD6E3F3);
   static const _muted = Color(0xFF475569);
 
-  String selectedCity = 'All';
-  String selectedSpecialty = 'All';
+  late Future<List<Doctor>> _doctorList;
+  String? _selectedCity;
+  String? _selectedSpecialty;
+
+  @override
+  void initState() {
+    super.initState();
+    _doctorList = _loadDoctors();
+  }
+
+  void _reloadDoctors() {
+    setState(() => _doctorList = _loadDoctors());
+  }
 
   Widget _buildFilter({
     required String label,
-    required String value,
+    required String? value,
     required List<String> options,
     required ValueChanged<String?> onChanged,
   }) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: _border),
+    );
+
     return InputDecorator(
       decoration: InputDecoration(
         labelText: label,
@@ -70,30 +120,28 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
           horizontal: 14,
           vertical: 6,
         ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: _border),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: _border),
-        ),
+        border: border,
+        enabledBorder: border,
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
-          value: value,
+          value: value ?? '',
           isExpanded: true,
           dropdownColor: Colors.white,
           iconEnabledColor: _blue,
           style: const TextStyle(color: _navy, fontSize: 15),
           items: [
+            const DropdownMenuItem<String>(value: '', child: Text('All')),
             for (final option in options)
               DropdownMenuItem<String>(
                 value: option,
                 child: Text(option, overflow: TextOverflow.ellipsis),
               ),
           ],
-          onChanged: onChanged,
+          onChanged: (option) {
+            if (option == null) return;
+            onChanged(option.isEmpty ? null : option);
+          },
         ),
       ),
     );
@@ -110,71 +158,116 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
         borderRadius: BorderRadius.circular(18),
         side: const BorderSide(color: _border),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const CircleAvatar(
-              backgroundColor: _lightBlue,
-              foregroundColor: _blue,
-              child: Icon(Icons.medical_services_outlined, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    doctor.name,
-                    style: const TextStyle(
-                      color: _darkBlue,
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    doctor.specialty,
-                    style: const TextStyle(
-                      color: _navy,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    doctor.clinic,
-                    style: const TextStyle(color: _muted),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    doctor.city,
-                    style: const TextStyle(color: _muted),
-                  ),
-                ],
-              ),
-            ),
-          ],
+      child: ListTile(
+        contentPadding: const EdgeInsets.all(16),
+        leading: const CircleAvatar(
+          backgroundColor: _lightBlue,
+          foregroundColor: _blue,
+          child: Icon(Icons.medical_services_outlined, size: 20),
+        ),
+        title: Text(
+          doctor.name,
+          style: const TextStyle(
+            color: _darkBlue,
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        subtitle: Text(
+          '${doctor.specialty}\n${doctor.clinic}\n${doctor.city}',
+          style: const TextStyle(color: _muted),
         ),
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final cities = ['All', ...doctors.map((doctor) => doctor.city).toSet()];
-    final specialties = [
-      'All',
-      ...doctors.map((doctor) => doctor.specialty).toSet(),
-    ];
+  Widget _message(String text) {
+    return Card(
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: _muted),
+        ),
+      ),
+    );
+  }
 
-    final matchingDoctors = doctors.where((doctor) {
-      final matchesCity = selectedCity == 'All' || doctor.city == selectedCity;
-      final matchesSpecialty =
-          selectedSpecialty == 'All' || doctor.specialty == selectedSpecialty;
-      return matchesCity && matchesSpecialty;
+  Widget _buildDirectory(List<Doctor> doctors) {
+    final cities = doctors.map((doctor) => doctor.city.trim()).toSet()
+      ..remove('');
+    final specialties = doctors
+        .map((doctor) => doctor.specialty.trim())
+        .toSet()
+      ..remove('');
+
+    final cityOptions = cities.toList()..sort();
+    final specialtyOptions = specialties.toList()..sort();
+
+    final city = cities.contains(_selectedCity) ? _selectedCity : null;
+    final specialty =
+    specialties.contains(_selectedSpecialty) ? _selectedSpecialty : null;
+
+    final matches = doctors.where((doctor) {
+      return (city == null || doctor.city.trim() == city) &&
+          (specialty == null || doctor.specialty.trim() == specialty);
     }).toList();
 
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: _lightBlue,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Fictional profiles for demonstration',
+                style: TextStyle(
+                  color: _darkBlue,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _buildFilter(
+                label: 'City',
+                value: city,
+                options: cityOptions,
+                onChanged: (value) => setState(() => _selectedCity = value),
+              ),
+              const SizedBox(height: 12),
+              _buildFilter(
+                label: 'Specialty',
+                value: specialty,
+                options: specialtyOptions,
+                onChanged: (value) {
+                  setState(() => _selectedSpecialty = value);
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (matches.isEmpty)
+          _message(
+            doctors.isEmpty
+                ? 'No doctor records have been added yet.'
+                : 'No matching doctors. Try a different city or specialty.',
+          ),
+        for (final doctor in matches) _buildDoctorCard(doctor),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _navy,
       appBar: AppBar(
@@ -183,6 +276,13 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        actions: [
+          IconButton(
+            onPressed: _reloadDoctors,
+            tooltip: 'Refresh directory',
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
       body: Stack(
         fit: StackFit.expand,
@@ -199,65 +299,26 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 512),
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: _lightBlue,
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Text(
-                            'Fictional profiles for demonstration',
-                            style: TextStyle(
-                              color: _darkBlue,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          _buildFilter(
-                            label: 'City',
-                            value: selectedCity,
-                            options: cities,
-                            onChanged: (city) {
-                              if (city == null) return;
-                              setState(() => selectedCity = city);
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          _buildFilter(
-                            label: 'Specialty',
-                            value: selectedSpecialty,
-                            options: specialties,
-                            onChanged: (specialty) {
-                              if (specialty == null) return;
-                              setState(() => selectedSpecialty = specialty);
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    if (matchingDoctors.isEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(18),
+                child: FutureBuilder<List<Doctor>>(
+                  future: _doctorList,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Center(
+                        child: CircularProgressIndicator(color: Colors.white),
+                      );
+                    }
+
+                    if (snapshot.hasError) {
+                      return Center(
+                        child: _message(
+                          'Could not load the directory. '
+                              'Tap Refresh to try again.',
                         ),
-                        child: const Text(
-                          'No matching demo profiles. Try a different city or specialty.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: _muted),
-                        ),
-                      ),
-                    for (final doctor in matchingDoctors)
-                      _buildDoctorCard(doctor),
-                  ],
+                      );
+                    }
+
+                    return _buildDirectory(snapshot.data ?? const <Doctor>[]);
+                  },
                 ),
               ),
             ),

@@ -6,26 +6,45 @@ import 'main_navigation.dart';
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
+  Future<AthleteProfile?> _showAccountForm(
+      BuildContext context, {
+        required bool createAccount,
+      }) {
+    return Navigator.of(context).push<AthleteProfile>(
+      MaterialPageRoute<AthleteProfile>(
+        builder: (pageContext) => AccountFormScreen(
+          createAccount: createAccount,
+          onSubmit: (profile) {
+            Navigator.of(pageContext).pop(profile);
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> openAccountForm(
       BuildContext context, {
         required bool createAccount,
       }) async {
-    final profile = await Navigator.push<AthleteProfile>(
+    if (createAccount) {
+      final createdProfile = await _showAccountForm(
+        context,
+        createAccount: true,
+      );
+
+      if (!context.mounted || createdProfile == null) return;
+    }
+
+    final signedInProfile = await _showAccountForm(
       context,
-      MaterialPageRoute<AthleteProfile>(
-        builder: (pageContext) => AccountFormScreen(
-          createAccount: createAccount,
-          onSubmit: (profile) => Navigator.pop(pageContext, profile),
-        ),
-      ),
+      createAccount: false,
     );
 
-    if (!context.mounted || profile == null) return;
+    if (!context.mounted || signedInProfile == null) return;
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => MainNavigation(initialProfile: profile),
+    Navigator.of(context).pushReplacement<void, void>(
+      MaterialPageRoute<void>(
+        builder: (_) => MainNavigation(initialProfile: signedInProfile),
       ),
     );
   }
@@ -40,7 +59,7 @@ class WelcomeScreen extends StatelessWidget {
           Image.asset(
             'assets/images/welcome_runner.jpg',
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => const ColoredBox(
+            errorBuilder: (_, _, _) => const ColoredBox(
               color: Color(0xFF101D36),
             ),
           ),
