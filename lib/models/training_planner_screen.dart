@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../repositories/training_plan_repository.dart';
 import '../view_models/training_planner_view_model.dart';
@@ -15,7 +16,9 @@ const _lightRed = Color(0xFFFFEEF0);
 const _darkRed = Color(0xFFB42342);
 
 class TrainingPlannerScreen extends StatefulWidget {
-  const TrainingPlannerScreen({super.key});
+  const TrainingPlannerScreen({super.key, this.onBack});
+
+  final VoidCallback? onBack;
 
   @override
   State<TrainingPlannerScreen> createState() => _TrainingPlannerScreenState();
@@ -720,16 +723,27 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
   Widget build(BuildContext context) {
     final dates = MaterialLocalizations.of(context);
     final plans = _viewModel.plans;
+    final contentTop = MediaQuery.paddingOf(context).top + kToolbarHeight;
 
     return Theme(
       data: _blueTheme(context),
       child: Scaffold(
+        extendBodyBehindAppBar: true,
         backgroundColor: _navy,
         appBar: AppBar(
+          toolbarHeight: kToolbarHeight,
+          leading: BackButton(
+            onPressed: widget.onBack ?? () => Navigator.of(context).maybePop(),
+          ),
           title: const Text('Training Planner'),
-          backgroundColor: _navy,
+          backgroundColor: const Color(0xA6101D36),
           foregroundColor: Colors.white,
           surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          systemOverlayStyle: SystemUiOverlayStyle.light.copyWith(
+            statusBarColor: Colors.transparent,
+          ),
           actions: [
             IconButton(
               tooltip: 'Refresh sports',
@@ -744,6 +758,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
             Image.asset(
               'assets/images/dashboard_sports.png',
               fit: BoxFit.cover,
+              alignment: Alignment.topCenter,
               excludeFromSemantics: true,
               errorBuilder: (context, error, stackTrace) =>
               const ColoredBox(color: _navy),
@@ -753,7 +768,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
               top: false,
               child: SingleChildScrollView(
                 controller: _scrollController,
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(16, contentTop + 16, 16, 16),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 480),

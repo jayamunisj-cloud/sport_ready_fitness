@@ -16,38 +16,43 @@ class MainNavigation extends StatefulWidget {
 
 class _MainNavigationState extends State<MainNavigation> {
   static const _navy = Color(0xFF101D36);
-  static const _dashboardTint = Color(0xD9101D36);
+  static const _photoTint = Color(0xD9101D36);
   static const _lightBlue = Color(0xFFEAF2FF);
   static const _darkBlue = Color(0xFF1046A2);
 
-  int _selectedTab = 0;
+  static const _dashboardTab = 0;
+  static const _profileTab = 3;
+
+  int _selectedTab = _dashboardTab;
 
   void _selectTab(int index) {
     if (_selectedTab == index) return;
     setState(() => _selectedTab = index);
   }
 
+  void _openDashboard() => _selectTab(_dashboardTab);
+
   @override
   Widget build(BuildContext context) {
-    final isDashboard = _selectedTab == 0;
+    final showPhotoBehindNav = _selectedTab != _profileTab;
 
     return Scaffold(
-      extendBody: isDashboard,
+      extendBody: showPhotoBehindNav,
       body: IndexedStack(
         index: _selectedTab,
         children: [
-          DashboardScreen(onOpenProfile: () => _selectTab(3)),
-          const TrainingPlannerScreen(),
-          TrainingHistoryScreen(),
+          DashboardScreen(onOpenProfile: () => _selectTab(_profileTab)),
+          TrainingPlannerScreen(onBack: _openDashboard),
+          TrainingHistoryScreen(onBack: _openDashboard),
           ProfileScreen(
             initialProfile: widget.initialProfile,
-            onBack: () => _selectTab(0),
+            onBack: _openDashboard,
           ),
         ],
       ),
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
-          color: isDashboard ? _dashboardTint : _navy,
+          color: showPhotoBehindNav ? _photoTint : _navy,
           border: const Border(
             top: BorderSide(color: Color(0x26FFFFFF)),
           ),
@@ -77,7 +82,7 @@ class _MainNavigationState extends State<MainNavigation> {
                   final selected = states.contains(WidgetState.selected);
                   return TextStyle(
                     color: selected ? Colors.white : Colors.white70,
-                    fontSize: 14,
+                    fontSize: 13,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   );
                 },

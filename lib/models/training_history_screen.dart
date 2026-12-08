@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../repositories/completed_session_repository.dart';
 import 'injury_journal_screen.dart';
@@ -22,7 +23,9 @@ class CompletedSession {
 final List<CompletedSession> completedSessions = [];
 
 class TrainingHistoryScreen extends StatefulWidget {
-  const TrainingHistoryScreen({super.key});
+  const TrainingHistoryScreen({super.key, this.onBack});
+
+  final VoidCallback? onBack;
 
   @override
   State<TrainingHistoryScreen> createState() => _TrainingHistoryScreenState();
@@ -199,6 +202,7 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final dates = MaterialLocalizations.of(context);
+    final contentTop = MediaQuery.paddingOf(context).top + kToolbarHeight;
     final selectedDate = _selectedDate;
     final visibleSessions = completedSessions.reversed.where(
           (session) =>
@@ -208,12 +212,21 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
 
     return Scaffold(
       backgroundColor: _navy,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
+        leading: BackButton(
+          onPressed: widget.onBack ?? () => Navigator.of(context).maybePop(),
+        ),
+        toolbarHeight: kToolbarHeight,
         title: const Text('Training History'),
-        backgroundColor: _navy,
+        backgroundColor: const Color(0xA6101D36),
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        systemOverlayStyle: SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
+        ),
       ),
       body: Stack(
         fit: StackFit.expand,
@@ -221,6 +234,7 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
           Image.asset(
             'assets/images/dashboard_sports.png',
             fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
             excludeFromSemantics: true,
           ),
           const ColoredBox(color: Color(0x66101D36)),
@@ -231,7 +245,7 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 512),
                 child: ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: EdgeInsets.fromLTRB(16, contentTop + 16, 16, 16),
                   children: [
                     if (completedSessions.isNotEmpty)
                       FilledButton.icon(

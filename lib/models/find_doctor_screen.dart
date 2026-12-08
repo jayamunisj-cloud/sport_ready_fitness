@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show rootBundle, SystemUiOverlayStyle;
 import 'package:sqflite/sqflite.dart';
 
 class Doctor {
@@ -247,9 +247,8 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
                 label: 'Specialty',
                 value: specialty,
                 options: specialtyOptions,
-                onChanged: (value) {
-                  setState(() => _selectedSpecialty = value);
-                },
+                onChanged: (value) =>
+                    setState(() => _selectedSpecialty = value),
               ),
             ],
           ),
@@ -268,14 +267,22 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final contentTop = MediaQuery.paddingOf(context).top + kToolbarHeight;
+
     return Scaffold(
       backgroundColor: _navy,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
+        toolbarHeight: kToolbarHeight,
         title: const Text('Find a Doctor'),
-        backgroundColor: _navy,
+        backgroundColor: const Color(0xA6101D36),
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
+        systemOverlayStyle: SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
+        ),
         elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
             onPressed: _reloadDoctors,
@@ -290,35 +297,43 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
           Image.asset(
             'assets/images/Find_a_doctor.jpg',
             fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
             excludeFromSemantics: true,
+            errorBuilder: (context, error, stackTrace) =>
+            const ColoredBox(color: _navy),
           ),
           const ColoredBox(color: Color(0x66101D36)),
           SafeArea(
             top: false,
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 512),
-                child: FutureBuilder<List<Doctor>>(
-                  future: _doctorList,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState != ConnectionState.done) {
-                      return const Center(
-                        child: CircularProgressIndicator(color: Colors.white),
-                      );
-                    }
+            child: Padding(
+              padding: EdgeInsets.only(top: contentTop),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 512),
+                  child: FutureBuilder<List<Doctor>>(
+                    future: _doctorList,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState != ConnectionState.done) {
+                        return const Center(
+                          child: CircularProgressIndicator(color: Colors.white),
+                        );
+                      }
 
-                    if (snapshot.hasError) {
-                      return Center(
-                        child: _message(
-                          'Could not load the directory. '
-                              'Tap Refresh to try again.',
-                        ),
-                      );
-                    }
+                      if (snapshot.hasError) {
+                        return Center(
+                          child: _message(
+                            'Could not load the directory. '
+                                'Tap Refresh to try again.',
+                          ),
+                        );
+                      }
 
-                    return _buildDirectory(snapshot.data ?? const <Doctor>[]);
-                  },
+                      return _buildDirectory(
+                        snapshot.data ?? const <Doctor>[],
+                      );
+                    },
+                  ),
                 ),
               ),
             ),

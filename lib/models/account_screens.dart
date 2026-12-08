@@ -607,6 +607,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
 
   DateTime? _birthDate;
   bool _hidePassword = true;
+  bool _hideConfirmPassword = true;
   bool _submitting = false;
 
   bool get _isActive => mounted && ModalRoute.of(context)?.isCurrent != false;
@@ -877,6 +878,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
     final editing = widget.existingProfile != null;
     final showProfileFields = signUp || editing;
     final birthDate = _birthDate;
+    final fieldGap = SizedBox(height: editing ? 12 : 16);
 
     final form = SafeArea(
       top: !editing,
@@ -919,7 +921,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                       ? 'Enter your first name.'
                       : null,
                 ),
-                const SizedBox(height: 12),
+                fieldGap,
                 _textField(
                   'Last Name',
                   controller: _lastName,
@@ -927,7 +929,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                       ? 'Enter your last name.'
                       : null,
                 ),
-                const SizedBox(height: 12),
+                fieldGap,
               ],
               _textField(
                 'Email Address',
@@ -942,13 +944,13 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                 },
               ),
               if (showProfileFields) ...[
-                const SizedBox(height: 12),
+                fieldGap,
                 _textField(
                   'Mobile Number (Optional)',
                   controller: _mobile,
                   keyboardType: TextInputType.phone,
                 ),
-                const SizedBox(height: 12),
+                fieldGap,
                 FormField<DateTime>(
                   initialValue: birthDate,
                   validator: (value) => signUp && value == null
@@ -975,7 +977,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                 ),
               ],
               if (!editing) ...[
-                const SizedBox(height: 12),
+                fieldGap,
                 _textField(
                   'Password',
                   controller: _password,
@@ -1001,11 +1003,22 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                 ),
               ],
               if (signUp) ...[
-                const SizedBox(height: 12),
+                fieldGap,
                 _textField(
                   'Confirm Password',
-                  obscureText: _hidePassword,
+                  obscureText: _hideConfirmPassword,
                   submitOnEnter: true,
+                  suffixIcon: IconButton(
+                    tooltip: _hideConfirmPassword
+                        ? 'Show confirm password'
+                        : 'Hide confirm password',
+                    icon: Icon(
+                      _hideConfirmPassword ? Icons.visibility : Icons.visibility_off,
+                    ),
+                    onPressed: () {
+                      setState(() => _hideConfirmPassword = !_hideConfirmPassword);
+                    },
+                  ),
                   validator: (value) {
                     if ((value ?? '').isEmpty) return 'Confirm your password.';
                     if (value != _password.text) return 'Passwords do not match.';
