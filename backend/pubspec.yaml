@@ -1,0 +1,7 @@
+name: sportready_backend
+publish_to: none
+
+environment:
+  sdk: ^3.13.5
+dependencies:
+  sqlite3: ^3.9.3

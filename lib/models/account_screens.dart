@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data' show Uint8List;
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../repositories/completed_session_repository.dart';
@@ -106,7 +108,20 @@ InputDecoration _accountField(
   final corners = BorderRadius.circular(14);
 
   return InputDecoration(
-    labelText: label.isEmpty ? null : label,
+    labelText: !onPhoto && label.isNotEmpty ? label : null,
+    label: onPhoto && label.isNotEmpty
+        ? Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(label),
+    )
+        : null,
+    floatingLabelBehavior: onPhoto
+        ? FloatingLabelBehavior.always
+        : FloatingLabelBehavior.auto,
     hintText: hint,
     labelStyle: const TextStyle(color: _muted),
     floatingLabelStyle: const TextStyle(
@@ -355,12 +370,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
-                    const Center(
-                      child: CircleAvatar(
-                        radius: 34,
-                        backgroundColor: profileBlue,
-                        foregroundColor: Colors.white,
-                        child: Icon(Icons.person_outline, size: 36),
+                    Center(
+                      child: _ProfilePhoto(
+                        key: ObjectKey(TrainingAccount.current),
+                        account: TrainingAccount.current,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -455,6 +468,115 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ProfilePhoto extends StatefulWidget {
+  const _ProfilePhoto({super.key, required this.account});
+
+  final TrainingAccount? account;
+
+  @override
+  State<_ProfilePhoto> createState() => _ProfilePhotoState();
+}
+
+class _ProfilePhotoState extends State<_ProfilePhoto> {
+  final _repository = _LocalAccountRepository();
+  Uint8List? _photo;
+  bool _busy = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPhoto();
+  }
+
+  Future<void> _loadPhoto() async {
+    final account = widget.account;
+    try {
+      if (account == null || !account.isCurrent) return;
+      final photo = await _repository.readProfilePhoto(account.id);
+      if (mounted && account.isCurrent) setState(() => _photo = photo);
+    } catch (_) {
+      if (mounted && account?.isCurrent == true) {
+        _showMessage('Could not load your profile photo.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _choosePhoto() async {
+    final account = widget.account;
+    if (_busy || account == null || !account.isCurrent) return;
+    setState(() => _busy = true);
+
+    try {
+      final image = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 640,
+        maxHeight: 640,
+        imageQuality: 85,
+      );
+      if (image == null || !mounted || !account.isCurrent) return;
+
+      if (await image.length() > 2 * 1024 * 1024) {
+        if (mounted && account.isCurrent) {
+          _showMessage('Choose a photo smaller than 2 MB.');
+        }
+        return;
+      }
+      final bytes = await image.readAsBytes();
+      if (!mounted || !account.isCurrent) return;
+
+      await _repository.saveProfilePhoto(account.id, bytes);
+      if (mounted && account.isCurrent) setState(() => _photo = bytes);
+    } catch (_) {
+      if (mounted && account.isCurrent) {
+        _showMessage('Could not save your profile photo. Try another image.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = _photo;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CircleAvatar(
+          radius: 34,
+          backgroundColor: profileBlue,
+          foregroundColor: Colors.white,
+          child: photo == null
+              ? const Icon(Icons.person_outline, size: 36)
+              : ClipOval(
+            child: Image.memory(
+              photo,
+              width: 68,
+              height: 68,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) =>
+              const Icon(Icons.person_outline, size: 36),
+            ),
+          ),
+        ),
+        TextButton.icon(
+          onPressed: _busy || widget.account == null ? null : _choosePhoto,
+          style: TextButton.styleFrom(foregroundColor: Colors.white),
+          icon: const Icon(Icons.photo_camera_outlined),
+          label: Text(photo == null ? 'Add profile photo' : 'Change profile photo'),
+        ),
+      ],
     );
   }
 }
@@ -1150,7 +1272,7 @@ class _LocalAccountRepository {
 
     return openDatabase(
       '$folder/sportready_accounts.db',
-      version: 2,
+      version: 3,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE accounts (
@@ -1161,7 +1283,8 @@ class _LocalAccountRepository {
             birth_date TEXT,
             salt TEXT NOT NULL,
             password_hash TEXT NOT NULL,
-            account_id TEXT NOT NULL UNIQUE
+            account_id TEXT NOT NULL UNIQUE,
+            profile_photo BLOB
           )
         ''');
       },
@@ -1175,8 +1298,34 @@ class _LocalAccountRepository {
             'CREATE UNIQUE INDEX accounts_account_id ON accounts(account_id)',
           );
         }
+        if (oldVersion < 3) {
+          await db.execute('ALTER TABLE accounts ADD COLUMN profile_photo BLOB');
+        }
       },
     );
+  }
+
+  Future<Uint8List?> readProfilePhoto(String accountId) async {
+    final db = await _database();
+    final rows = await db.query(
+      _table,
+      columns: ['profile_photo'],
+      where: 'account_id = ?',
+      whereArgs: [accountId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.single['profile_photo'] as Uint8List?;
+  }
+
+  Future<void> saveProfilePhoto(String accountId, Uint8List photo) async {
+    final db = await _database();
+    final updated = await db.update(
+      _table,
+      {'profile_photo': photo},
+      where: 'account_id = ?',
+      whereArgs: [accountId],
+    );
+    if (updated != 1) throw StateError('Account unavailable.');
   }
 
   Map<String, Object?> _profileValues(AthleteProfile profile) => {

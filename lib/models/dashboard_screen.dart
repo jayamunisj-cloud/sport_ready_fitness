@@ -39,8 +39,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             title,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
+              fontSize: 23,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 8),
@@ -71,13 +71,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: _navy,
+                  fontSize: 17,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               Text(
                 label,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: _cardText, fontSize: 11),
+                style: const TextStyle(
+                  color: _cardText,
+                  fontSize: 13,
+                ),
               ),
             ],
           ),
@@ -142,14 +146,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     title,
                     style: const TextStyle(
                       color: _navy,
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 3),
                   Text(
                     detail,
-                    style: const TextStyle(color: _cardText, fontSize: 12),
+                    style: const TextStyle(
+                      color: _cardText,
+                      fontSize: 14,
+                    ),
                   ),
                 ],
               ),
@@ -225,17 +232,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  return FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.topCenter,
+                  return SingleChildScrollView(
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
-                        minWidth: constraints.maxWidth,
-                        maxWidth: constraints.maxWidth,
                         minHeight: constraints.maxHeight,
                       ),
                       child: Column(
-                        mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -243,7 +245,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             'SportReady\nFitness',
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: 28,
+                              fontSize: 30,
                               height: 1.3,
                               fontWeight: FontWeight.bold,
                             ),
@@ -340,7 +342,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   children: [
                                     quickAction(
                                       title: 'Find a Doctor',
-                                      detail: 'Browse demo profiles',
+                                      detail: 'Browse profiles',
                                       icon: Icons.medical_services_outlined,
                                       onTap: () => openScreen(
                                         const FindDoctorScreen(),
@@ -409,10 +411,17 @@ class DashboardTile extends StatelessWidget {
           title,
           style: TextStyle(
             color: foreground,
+            fontSize: 18,
             fontWeight: FontWeight.bold,
           ),
         ),
-        subtitle: Text(detail, style: TextStyle(color: foreground)),
+        subtitle: Text(
+          detail,
+          style: TextStyle(
+            color: foreground,
+            fontSize: 17,
+          ),
+        ),
         trailing: onTap == null ? null : const Icon(Icons.chevron_right),
         onTap: onTap,
       ),

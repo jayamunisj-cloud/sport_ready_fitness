@@ -1,9 +1,18 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../repositories/training_plan_repository.dart';
 import '../view_models/training_planner_view_model.dart';
 import 'session_tracker_screen.dart';
 import 'training_plan.dart';
+
+const _navy = Color(0xFF101D36);
+const _blue = Color(0xFF1763D6);
+const _darkBlue = Color(0xFF1046A2);
+const _lightBlue = Color(0xFFEAF2FF);
+const _border = Color(0xFFD6E3F3);
+const _lightRed = Color(0xFFFFEEF0);
+const _darkRed = Color(0xFFB42342);
 
 class TrainingPlannerScreen extends StatefulWidget {
   const TrainingPlannerScreen({super.key});
@@ -13,14 +22,6 @@ class TrainingPlannerScreen extends StatefulWidget {
 }
 
 class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
-  static const _navy = Color(0xFF101D36);
-  static const _blue = Color(0xFF1763D6);
-  static const _darkBlue = Color(0xFF1046A2);
-  static const _lightBlue = Color(0xFFEAF2FF);
-  static const _border = Color(0xFFD6E3F3);
-  static const _lightRed = Color(0xFFFFEEF0);
-  static const _darkRed = Color(0xFFB42342);
-
   final _repository = TrainingPlanRepository();
   final _viewModel = TrainingPlannerViewModel();
   final _scrollController = ScrollController();
@@ -33,17 +34,25 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
   int _formVersion = 0;
   bool _loading = true;
   bool _loadFailed = false;
+  bool _loadingApi = false;
   bool _writing = false;
+
+  bool get _isVisible =>
+      mounted && ModalRoute.of(context)?.isCurrent == true;
 
   Map<String, int> get _currentDrills {
     final plan = _editingPlan;
-
     if (plan != null && _selectedSport == plan.sport) {
       return plan.minutesByDrill;
     }
 
     return _catalog[_selectedSport] ?? const <String, int>{};
   }
+
+  Map<String, String> get _currentDrillInputs => {
+    for (final drill in _currentDrills.entries)
+      drill.key: _drillInputs[drill.key] ?? drill.value.toString(),
+  };
 
   @override
   void initState() {
@@ -69,17 +78,17 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
         _loadFailed = false;
 
         final editingSport = _editingPlan?.sport;
-        if (_selectedSport != editingSport &&
-            !catalog.containsKey(_selectedSport)) {
-          _selectedSport = editingSport;
-          _drillInputs.clear();
-          _formVersion++;
-        } else if (_editingPlan == null) {
-          // Rebuild the fields so untouched defaults reflect the catalog.
+        if (_selectedSport != editingSport) {
+          if (!catalog.containsKey(_selectedSport)) {
+            _selectedSport = editingSport;
+            _drillInputs.clear();
+          }
+
           _formVersion++;
         }
       });
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Could not load sports: $error');
       if (!mounted) return;
 
       setState(() {
@@ -96,6 +105,192 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     });
 
     await _loadCatalog();
+  }
+
+  Future<void> _loadApiDemoPlans() async {
+    if (_loadingApi || _writing) return;
+    setState(() => _loadingApi = true);
+
+    try {
+      final token = await showDialog<String>(
+        context: context,
+        builder: (_) => const _ApiTokenDialog(actionLabel: 'Load'),
+      );
+      if (!_isVisible || token == null) return;
+
+      final plans = await _viewModel.loadApiDemoPlans(token);
+      if (!_isVisible) return;
+
+      if (plans.isEmpty) {
+        _showMessage('The API returned no demo plans.');
+        return;
+      }
+
+      final dates = MaterialLocalizations.of(context);
+
+      final selected = await showDialog<({ApiDemoPlan item, bool delete})>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          scrollable: true,
+          title: Text(
+            'API demo plans (${plans.length})',
+            style: const TextStyle(color: _darkBlue),
+          ),
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final item in plans) ...[
+                if (item.id != plans.first.id) const Divider(height: 24),
+                Text(
+                  '${item.plan.sport} (#${item.id})',
+                  style: const TextStyle(
+                    color: _darkBlue,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(dates.formatMediumDate(item.plan.date)),
+                const SizedBox(height: 6),
+                for (final drill in item.plan.minutesByDrill.entries)
+                  Text('${drill.key}: ${drill.value} min'),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      style: TextButton.styleFrom(foregroundColor: _darkBlue),
+                      onPressed: () => Navigator.of(dialogContext).pop(
+                        (item: item, delete: false),
+                      ),
+                      child: const Text('Edit API plan'),
+                    ),
+                    TextButton(
+                      style: TextButton.styleFrom(foregroundColor: _darkRed),
+                      onPressed: () => Navigator.of(dialogContext).pop(
+                        (item: item, delete: true),
+                      ),
+                      child: const Text('Delete API plan'),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: _darkBlue),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+
+      if (!_isVisible || selected == null) return;
+
+      if (selected.delete) {
+        await _deleteApiDemoPlan(token, selected.item);
+      } else {
+        await _editApiDemoPlan(token, selected.item);
+      }
+    } catch (error) {
+      debugPrint('Could not load API demo plans: $error');
+      if (_isVisible) {
+        _showMessage('Could not load API plans. Check the server and token.');
+      }
+    } finally {
+      if (mounted) setState(() => _loadingApi = false);
+    }
+  }
+
+  Future<void> _editApiDemoPlan(String token, ApiDemoPlan record) async {
+    final drillInputs = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => _ApiPlanEditDialog(record: record),
+    );
+    if (!_isVisible || drillInputs == null) return;
+
+    try {
+      await _viewModel.updateApiDemoPlan(
+        token: token,
+        record: record,
+        drillInputs: drillInputs,
+      );
+
+      if (_isVisible) _showMessage('API plan #${record.id} updated.');
+    } on FormatException catch (error) {
+      if (_isVisible) _showMessage(error.message);
+    } catch (error) {
+      debugPrint('Could not update the API demo plan: $error');
+      if (_isVisible) {
+        _showMessage(
+          'Could not confirm the update. Reload API plans to check.',
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteApiDemoPlan(String token, ApiDemoPlan record) async {
+    final confirmed = await _confirm(
+      title: 'Delete API demo plan?',
+      message: 'Delete ${record.plan.sport} (#${record.id}) from the demo server?',
+      deleting: true,
+    );
+    if (!_isVisible || !confirmed) return;
+
+    try {
+      await _viewModel.deleteApiDemoPlan(token: token, id: record.id);
+
+      if (_isVisible) _showMessage('API plan #${record.id} deleted.');
+    } catch (error) {
+      debugPrint('Could not delete the API demo plan: $error');
+      if (_isVisible) {
+        _showMessage('Could not confirm deletion. Reload API plans to check.');
+      }
+    }
+  }
+
+  Future<void> _saveApiDemoPlan() async {
+    if (_loadingApi || _loading || _writing || _editingPlan != null) return;
+
+    final sport = _selectedSport;
+    final date = _selectedDate;
+    if (sport == null || date == null) {
+      _showMessage('Choose a sport and practice date.');
+      return;
+    }
+
+    final drillInputs = _currentDrillInputs;
+    FocusScope.of(context).unfocus();
+    setState(() => _loadingApi = true);
+
+    try {
+      final token = await showDialog<String>(
+        context: context,
+        builder: (_) => const _ApiTokenDialog(actionLabel: 'Save'),
+      );
+      if (!_isVisible || token == null) return;
+
+      final id = await _viewModel.createApiDemoPlan(
+        token: token,
+        sport: sport,
+        date: date,
+        drillInputs: drillInputs,
+      );
+
+      if (_isVisible) _showMessage('API demo plan saved. Plan ID: $id');
+    } on FormatException catch (error) {
+      if (_isVisible) _showMessage(error.message);
+    } catch (error) {
+      debugPrint('Could not save the API demo plan: $error');
+      if (_isVisible) {
+        _showMessage(
+          'Could not confirm the API save. Reload API plans before retrying.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingApi = false);
+    }
   }
 
   ThemeData _blueTheme(BuildContext context) {
@@ -132,7 +327,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('OK'),
+            child: Text(deleting ? 'Delete' : 'OK'),
           ),
         ],
       ),
@@ -145,10 +340,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-        ),
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
       );
   }
 
@@ -211,10 +403,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     final editingPlan = _editingPlan;
     final sport = _selectedSport;
     final date = _selectedDate;
-    final drillInputs = {
-      for (final drill in _currentDrills.entries)
-        drill.key: _drillInputs[drill.key] ?? drill.value.toString(),
-    };
+    final drillInputs = _currentDrillInputs;
 
     FocusScope.of(context).unfocus();
 
@@ -223,7 +412,6 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
         title: 'Update training plan?',
         message: 'Save your changes to this training plan?',
       );
-
       if (!mounted || !confirmed || _writing) return;
     }
 
@@ -284,8 +472,8 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
           'Completed sessions will stay in Training History.',
       deleting: true,
     );
-
     if (!mounted || !confirmed || _writing) return;
+
     setState(() => _writing = true);
 
     String? error;
@@ -306,8 +494,9 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
   }
 
   bool _isFuturePlan(TrainingPlan plan) {
-    return DateUtils.dateOnly(plan.date)
-        .isAfter(DateUtils.dateOnly(DateTime.now()));
+    return DateUtils.dateOnly(plan.date).isAfter(
+      DateUtils.dateOnly(DateTime.now()),
+    );
   }
 
   Future<void> _openSession(TrainingPlan plan) async {
@@ -327,8 +516,6 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
   }
 
   Widget _buildSavedPlanCard(TrainingPlan plan, String dateLabel) {
-    final isFuture = _isFuturePlan(plan);
-
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       color: Colors.white,
@@ -356,7 +543,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
               ),
               subtitle: Text(dateLabel),
               trailing: Icon(
-                isFuture ? Icons.lock_outline : Icons.chevron_right,
+                _isFuturePlan(plan) ? Icons.lock_outline : Icons.chevron_right,
                 color: _blue,
               ),
               onTap: _writing ? null : () => _openSession(plan),
@@ -421,10 +608,20 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
       ..._catalog.keys,
       if (editingSport != null) editingSport,
     };
+    final canSave = !_writing && !_loading && drills.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (kDebugMode) ...[
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: _darkBlue),
+            onPressed: _loadingApi || _writing ? null : _loadApiDemoPlans,
+            icon: const Icon(Icons.cloud_download_outlined),
+            label: const Text('Load API demo plans'),
+          ),
+          const SizedBox(height: 12),
+        ],
         const Text(
           'Select a sport',
           style: TextStyle(color: _darkBlue, fontWeight: FontWeight.w600),
@@ -460,7 +657,9 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
             onPressed: _writing ? null : _pickDate,
             icon: const Icon(Icons.calendar_today),
             label: Text(
-              date == null ? 'Choose practice date' : dates.formatMediumDate(date),
+              date == null
+                  ? 'Choose practice date'
+                  : dates.formatMediumDate(date),
             ),
           ),
         ),
@@ -483,8 +682,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
                 child: TextFormField(
                   key: ValueKey('$_formVersion-$selectedSport-${drill.key}'),
                   enabled: !_writing,
-                  initialValue:
-                  _drillInputs[drill.key] ?? drill.value.toString(),
+                  initialValue: _drillInputs[drill.key] ?? drill.value.toString(),
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Minutes'),
                   onChanged: (value) => _drillInputs[drill.key] = value,
@@ -499,9 +697,16 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
             foregroundColor: Colors.white,
             minimumSize: const Size.fromHeight(48),
           ),
-          onPressed: _writing || _loading || drills.isEmpty ? null : _savePlan,
+          onPressed: canSave ? _savePlan : null,
           child: Text(_editingPlan == null ? 'Save Plan' : 'Update Plan'),
         ),
+        if (kDebugMode && _editingPlan == null)
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: _darkBlue),
+            onPressed: canSave && !_loadingApi ? _saveApiDemoPlan : null,
+            icon: const Icon(Icons.cloud_upload_outlined),
+            label: const Text('Save API demo plan'),
+          ),
         if (_editingPlan != null)
           TextButton(
             onPressed: _writing ? null : () => setState(_clearForm),
@@ -590,6 +795,145 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ApiTokenDialog extends StatefulWidget {
+  const _ApiTokenDialog({required this.actionLabel});
+
+  final String actionLabel;
+
+  @override
+  State<_ApiTokenDialog> createState() => _ApiTokenDialogState();
+}
+
+class _ApiTokenDialogState extends State<_ApiTokenDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final token = _controller.text.trim();
+    if (token.isNotEmpty) Navigator.of(context).pop(token);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      title: const Text(
+        'Enter demo API token',
+        style: TextStyle(color: _darkBlue),
+      ),
+      content: TextField(
+        controller: _controller,
+        obscureText: true,
+        autocorrect: false,
+        enableSuggestions: false,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(labelText: 'Demo token'),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: _darkBlue),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: _blue,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _submit,
+          child: Text(widget.actionLabel),
+        ),
+      ],
+    );
+  }
+}
+
+class _ApiPlanEditDialog extends StatefulWidget {
+  const _ApiPlanEditDialog({required this.record});
+
+  final ApiDemoPlan record;
+
+  @override
+  State<_ApiPlanEditDialog> createState() => _ApiPlanEditDialogState();
+}
+
+class _ApiPlanEditDialogState extends State<_ApiPlanEditDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final Map<String, String> _inputs;
+
+  @override
+  void initState() {
+    super.initState();
+    _inputs = {
+      for (final drill in widget.record.plan.minutesByDrill.entries)
+        drill.key: drill.value.toString(),
+    };
+  }
+
+  void _submit() {
+    if (_formKey.currentState?.validate() != true) return;
+    Navigator.of(context).pop(Map<String, String>.of(_inputs));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final record = widget.record;
+
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      scrollable: true,
+      title: Text(
+        'Edit ${record.plan.sport} (#${record.id})',
+        style: const TextStyle(color: _darkBlue),
+      ),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final drill in record.plan.minutesByDrill.entries)
+              TextFormField(
+                initialValue: drill.value.toString(),
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: '${drill.key} (min)'),
+                onChanged: (value) => _inputs[drill.key] = value,
+                validator: (value) {
+                  final minutes = int.tryParse(value?.trim() ?? '');
+                  return minutes == null || minutes <= 0
+                      ? 'Enter a positive whole number.'
+                      : null;
+                },
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: _darkBlue),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: _blue,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _submit,
+          child: const Text('Update'),
+        ),
+      ],
     );
   }
 }
