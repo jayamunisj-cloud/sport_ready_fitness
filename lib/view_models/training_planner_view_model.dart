@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-
 import 'package:flutter/foundation.dart';
-
 import '../models/training_plan.dart';
 import '../repositories/training_plan_repository.dart';
 
@@ -10,6 +8,8 @@ typedef ApiDemoPlan = ({int id, TrainingPlan plan});
 
 class TrainingPlannerViewModel extends ChangeNotifier {
   static const _timeout = Duration(seconds: 5);
+
+  // Reach the development server from the Android emulator
   static final _apiUri = Uri.parse('http://10.0.2.2:8080/plans');
 
   final _repository = TrainingPlanRepository();
@@ -30,6 +30,7 @@ class TrainingPlannerViewModel extends ChangeNotifier {
 
     final plans = <ApiDemoPlan>[];
 
+    // Validate each API record before building a plan
     for (final record in data) {
       if (record is! Map<String, dynamic>) {
         throw const FormatException('Expected a training plan object.');
@@ -57,7 +58,9 @@ class TrainingPlannerViewModel extends ChangeNotifier {
         final minutes = drill.value;
 
         if (drill.key.trim().isEmpty || minutes is! int || minutes <= 0) {
-          throw const FormatException('The API returned invalid drill minutes.');
+          throw const FormatException(
+            'The API returned invalid drill minutes.',
+          );
         }
 
         minutesByDrill[drill.key] = minutes;
@@ -87,6 +90,7 @@ class TrainingPlannerViewModel extends ChangeNotifier {
       body: _planBody(plan),
     );
 
+    // Check that the server returned a valid plan ID
     final id = data is Map<String, dynamic> ? data['id'] : null;
     if (id is! int || id <= 0) {
       throw const FormatException('The API did not return a valid plan ID.');
@@ -100,6 +104,7 @@ class TrainingPlannerViewModel extends ChangeNotifier {
     required ApiDemoPlan record,
     required Map<String, String> drillInputs,
   }) async {
+    // Update the drill durations for the selected demo plan
     final updatedPlan = TrainingPlan(
       record.plan.sport,
       record.plan.date,
@@ -115,6 +120,7 @@ class TrainingPlannerViewModel extends ChangeNotifier {
     );
   }
 
+  // Delete the demo plan using its server ID
   Future<void> deleteApiDemoPlan({
     required String token,
     required int id,
@@ -127,6 +133,7 @@ class TrainingPlannerViewModel extends ChangeNotifier {
     );
   }
 
+  // Send the practice date without the time component
   Map<String, Object> _planBody(TrainingPlan plan) => {
     'sport': plan.sport,
     'date': plan.date.toIso8601String().split('T').first,
@@ -151,6 +158,7 @@ class TrainingPlannerViewModel extends ChangeNotifier {
     try {
       final request = await client.openUrl(method, endpoint).timeout(_timeout);
 
+      // Attach the demo account token to the request
       request.headers.set(
         HttpHeaders.authorizationHeader,
         'Bearer $demoToken',
@@ -163,6 +171,7 @@ class TrainingPlannerViewModel extends ChangeNotifier {
 
       final response = await request.close().timeout(_timeout);
 
+      // Check the HTTP status before decoding the response
       if (response.statusCode == HttpStatus.unauthorized) {
         throw HttpException(
           'Token rejected. Use the token from the running demo server.',
@@ -184,10 +193,12 @@ class TrainingPlannerViewModel extends ChangeNotifier {
 
       return jsonDecode(text);
     } finally {
+      // Close the client even if the request fails
       client.close(force: true);
     }
   }
 
+  // Require at least one drill with a positive whole-number duration
   Map<String, int> _parseDrillMinutes(Map<String, String> drillInputs) {
     if (drillInputs.isEmpty) {
       throw const FormatException('Add at least one drill.');
@@ -229,6 +240,7 @@ class TrainingPlannerViewModel extends ChangeNotifier {
 
     final plan = TrainingPlan(sport, date, minutesByDrill);
 
+    // Pass the validated plan to the local repository
     try {
       final saved = await _repository.save(plan, editingPlan: editingPlan);
       if (!saved) return 'This plan is no longer available.';
@@ -255,6 +267,7 @@ class TrainingPlannerViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    // Prevent pending operations from notifying after disposal
     _disposed = true;
     super.dispose();
   }

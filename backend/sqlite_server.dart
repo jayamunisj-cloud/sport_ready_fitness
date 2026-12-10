@@ -13,6 +13,7 @@ Future<void> main() async {
   try {
     prepareDatabase(database);
 
+    // Create fresh tokens for the two demo accounts
     final tokenA = createDemoToken();
     final tokenB = createDemoToken();
     final ownersByToken = {
@@ -20,6 +21,7 @@ Future<void> main() async {
       tokenB: 'demo-b',
     };
 
+    // Bind the demo server to the local machine
     final server = await HttpServer.bind(
       InternetAddress.loopbackIPv4,
       _port,
@@ -54,6 +56,7 @@ void prepareDatabase(Database database) {
     )
   ''');
 
+  // Add the owner column to older demo databases
   final columns = database.select('PRAGMA table_info(training_plans)');
   if (!columns.any((column) => column['name'] == 'owner_key')) {
     database.execute(
@@ -81,20 +84,28 @@ Future<void> handleRequest(
       return;
     }
 
-    final authorization = request.headers.value(HttpHeaders.authorizationHeader);
+    // Identify the demo account from the bearer token
+    final authorization =
+    request.headers.value(HttpHeaders.authorizationHeader);
     final bearer = RegExp(r'^Bearer (\S+)$', caseSensitive: false)
         .firstMatch(authorization ?? '');
     final owner = ownersByToken[bearer?.group(1)];
 
     if (owner == null) {
       response.headers.set('WWW-Authenticate', 'Bearer');
-      sendError(response, HttpStatus.unauthorized, 'A valid demo token is required.');
+      sendError(
+        response,
+        HttpStatus.unauthorized,
+        'A valid demo token is required.',
+      );
       return;
     }
 
+    // Handle requests to the plans collection
     if (path.length == 1) {
       switch (request.method) {
         case 'GET':
+        // Return only plans owned by the requesting account
           final rows = database.select(
             '''
             SELECT id, sport, practice_date, minutes_by_drill
@@ -118,6 +129,7 @@ Future<void> handleRequest(
           return;
 
         case 'POST':
+        // Validate the plan and save it under the requesting account
           final plan = await readPlan(request);
           database.execute(
             '''
@@ -146,9 +158,12 @@ Future<void> handleRequest(
 
     final id = int.tryParse(path[1]);
     if (id == null || id <= 0) {
-      throw const FormatException('Use a positive whole number for the plan ID.');
+      throw const FormatException(
+        'Use a positive whole number for the plan ID.',
+      );
     }
 
+    // Match both the plan ID and owner for updates and deletions
     String message;
     switch (request.method) {
       case 'PUT':
@@ -177,6 +192,7 @@ Future<void> handleRequest(
         return;
     }
 
+    // Return 404 if the operation did not affect a plan
     final changed = database.select('SELECT changes() AS count').single['count'];
     if (changed == 0) {
       sendError(response, HttpStatus.notFound, 'Training plan not found.');
@@ -203,6 +219,7 @@ String sport,
 String date,
 Map<String, int> minutesByDrill,
 })> readPlan(HttpRequest request) async {
+  // Read the request body as a JSON object
   final body = await utf8.decoder.bind(request).join();
   final data = jsonDecode(body);
 
@@ -222,6 +239,7 @@ Map<String, int> minutesByDrill,
     throw const FormatException('Use YYYY-MM-DD for the practice date.');
   }
 
+  // Reject dates that Dart normalises to a different calendar day
   final parsedDate = DateTime.tryParse(date);
   if (parsedDate == null ||
       parsedDate.toIso8601String().split('T').first != date) {
@@ -234,6 +252,7 @@ Map<String, int> minutesByDrill,
 
   final minutesByDrill = <String, int>{};
 
+  // Require unique drill names and positive whole-number durations
   for (final drill in drills.entries) {
     final name = drill.key.trim();
     final minutes = drill.value;
