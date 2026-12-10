@@ -6,6 +6,7 @@ import 'main_navigation.dart';
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
+  // Open the requested form and return the submitted profile
   Future<AthleteProfile?> _showAccountForm(
       BuildContext context, {
         required bool createAccount,
@@ -26,6 +27,7 @@ class WelcomeScreen extends StatelessWidget {
       BuildContext context, {
         required bool createAccount,
       }) async {
+    // Complete registration before opening the sign-in form
     if (createAccount) {
       final createdProfile = await _showAccountForm(
         context,
@@ -42,6 +44,7 @@ class WelcomeScreen extends StatelessWidget {
 
     if (!context.mounted || signedInProfile == null) return;
 
+    // Replace the Welcome screen after a successful sign-in
     Navigator.of(context).pushReplacement<void, void>(
       MaterialPageRoute<void>(
         builder: (_) => MainNavigation(initialProfile: signedInProfile),
@@ -56,6 +59,7 @@ class WelcomeScreen extends StatelessWidget {
       body: Stack(
         fit: StackFit.expand,
         children: [
+          // Use a solid background if the image cannot load
           Image.asset(
             'assets/images/welcome_runner.jpg',
             fit: BoxFit.cover,
@@ -63,6 +67,7 @@ class WelcomeScreen extends StatelessWidget {
               color: Color(0xFF101D36),
             ),
           ),
+          // Darken the image behind the title and buttons
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(

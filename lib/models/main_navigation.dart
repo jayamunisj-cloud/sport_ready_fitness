@@ -59,6 +59,7 @@ class _MainNavigationState extends State<MainNavigation> {
         ),
         child: Padding(
           padding: const EdgeInsets.only(top: 1),
+          //Navigation bar theme
           child: NavigationBarTheme(
             data: NavigationBarThemeData(
               backgroundColor: Colors.transparent,

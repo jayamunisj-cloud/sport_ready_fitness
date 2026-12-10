@@ -1,14 +1,12 @@
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data' show Uint8List;
-
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:sqflite/sqflite.dart';
-
 import '../repositories/completed_session_repository.dart';
 import '../repositories/training_plan_repository.dart';
 import 'training_account.dart';
@@ -218,7 +216,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void _showProfile(AthleteProfile profile) {
     setState(() => _profile = profile);
   }
-
+  //Edit Profile
   Future<void> _editProfile(AthleteProfile profile) async {
     final account = TrainingAccount.current;
     if (account == null) return;
@@ -255,7 +253,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       'Use your new password the next time you sign in.',
     );
   }
-
+  //My Training Records
   Future<void> _showMyTrainingRecords() async {
     if (TrainingAccount.current == null) return;
 
@@ -269,7 +267,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           'Completed sessions: $sessionCount',
     );
   }
-
+  //Log Out
   void _logOut() {
     _clearTrainingAccount();
     Navigator.of(context).pushAndRemoveUntil<void>(
@@ -408,6 +406,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
+                              //Profile screen
                               'Account Information',
                               style: TextStyle(
                                 color: _darkBlue,
@@ -511,7 +510,7 @@ class _ProfilePhotoState extends State<_ProfilePhoto> {
     final account = widget.account;
     if (_busy || account == null || !account.isCurrent) return;
     setState(() => _busy = true);
-
+    //Change Profile Picture
     try {
       final image = await ImagePicker().pickImage(
         source: ImageSource.gallery,
@@ -762,10 +761,10 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
         widget.onSubmit(profile);
         return;
       }
-
+      // Verify the submitted email and password
       final authenticated = await _accounts.signIn(email, password);
       if (!_isActive) return;
-
+      //// Show feedback and stop if the credentials are invalid
       if (authenticated == null) {
         await _showAccountPopup(
           context,
@@ -774,11 +773,11 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
         );
         return;
       }
-
+      // Clear the previous account state and start the new session
       _clearTrainingAccount();
       final account = TrainingAccount.begin(authenticated.accountId);
       startedAccount = account;
-
+      // Load saved plans and completed sessions for this account
       await TrainingPlanRepository().loadPlans();
       if (!account.isCurrent) return;
 
@@ -793,6 +792,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
       final messenger = ScaffoldMessenger.maybeOf(context);
       final profile = authenticated.profile;
       _password.clear();
+      // Continue with the authenticated profile
       widget.onSubmit(profile);
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1098,7 +1098,7 @@ class _ChangePasswordScreenState extends State<_ChangePasswordScreen> {
     _confirmation.dispose();
     super.dispose();
   }
-
+  //Change Password
   Future<void> _updatePassword() async {
     if (_saving || _formKey.currentState?.validate() != true) return;
 

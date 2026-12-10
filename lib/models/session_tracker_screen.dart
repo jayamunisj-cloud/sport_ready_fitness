@@ -46,6 +46,7 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
   void initState() {
     super.initState();
 
+    // Select the first drill when the tracker opens
     final drills = widget.plan.minutesByDrill.keys;
     if (drills.isNotEmpty) {
       _selectedDrill = drills.first;
@@ -76,6 +77,7 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
 
     if (_selectedDrill == null || _stopwatch.isRunning) return;
 
+    // Start timing and refresh the display every second
     setState(() => _stopwatch.start());
     _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
@@ -108,11 +110,13 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
 
     _refreshTimer?.cancel();
     setState(() {
+      // Store the elapsed time for this drill
       _completedSeconds[drill] = seconds;
       _stopwatch
         ..stop()
         ..reset();
 
+      // Select the next unfinished drill
       _selectedDrill = null;
       for (final nextDrill in widget.plan.minutesByDrill.keys) {
         if (!_completedSeconds.containsKey(nextDrill)) {
@@ -137,7 +141,7 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
     final plan = widget.plan;
 
     try {
-      // Retry only the plan update if the session was already saved.
+      // Retry only the plan update
       if (!_historySaved) {
         await _sessionRepository.saveSession(
           sport: plan.sport,
@@ -147,6 +151,7 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
         _historySaved = true;
       }
 
+      // Mark the plan finished after saving the session
       await _planRepository.markFinished(plan);
     } catch (_) {
       if (!mounted) return;
@@ -165,6 +170,7 @@ class _SessionTrackerScreenState extends State<SessionTrackerScreen> {
 
     if (!mounted) return;
 
+    // Open Training History after saving
     Navigator.of(context).pushReplacement<void, void>(
       MaterialPageRoute<void>(
         builder: (_) => const TrainingHistoryScreen(),

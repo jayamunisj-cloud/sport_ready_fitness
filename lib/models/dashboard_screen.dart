@@ -20,6 +20,7 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
+  // Refresh the dashboard after the opened screen closes
   Future<void> openScreen(Widget screen) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (_) => screen),
@@ -172,6 +173,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final today = DateUtils.dateOnly(DateTime.now());
     final dates = MaterialLocalizations.of(context);
 
+    // Sort unfinished plans by practice date
     final pendingPlans = savedPlans
         .where((plan) => !finishedPlans.contains(plan))
         .toList()
@@ -181,6 +183,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final latestSession =
     completedSessions.isEmpty ? null : completedSessions.last;
 
+    // Show the most recent session in the History shortcut
     final historyDetail = latestSession == null
         ? 'View past sessions'
         : '${latestSession.sport} · '
@@ -190,6 +193,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     int drillCount = 0;
     int totalSeconds = 0;
 
+    // Count only sessions completed today in local time
     for (final session in completedSessions) {
       if (!DateUtils.isSameDay(session.completedAt.toLocal(), today)) {
         continue;
@@ -203,6 +207,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     }
 
+    // Format the combined drill time for the activity card
     final timeTrained = totalSeconds < 60
         ? '$totalSeconds sec'
         : '${totalSeconds ~/ 60}m ${totalSeconds % 60}s';
@@ -261,6 +266,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               icon: Icons.event_available_outlined,
                               background: profileBlue,
                               foreground: Colors.white,
+                              // Open the next plan or go to the planner to create one.
                               onTap: () => openScreen(
                                 nextPlan == null
                                     ? const TrainingPlannerScreen()

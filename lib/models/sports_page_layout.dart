@@ -18,6 +18,7 @@ class SportsPageLayout extends StatelessWidget {
     const blue = Color(0xFF1763D6);
     final theme = Theme.of(context);
 
+    // Apply a consistent blue theme to the page
     return Theme(
       data: theme.copyWith(
         colorScheme: ColorScheme.fromSeed(
@@ -36,17 +37,20 @@ class SportsPageLayout extends StatelessWidget {
         body: Stack(
           fit: StackFit.expand,
           children: [
+            // Fill the page body with the supplied background image
             Image.asset(
               imagePath,
               fit: BoxFit.cover,
               excludeFromSemantics: true,
             ),
+            // Darken the background behind the content
             const ColoredBox(color: Color(0x55101D36)),
             SafeArea(
               top: false,
               child: Align(
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
+                  // Keep content at a readable width on wider screens
                   constraints: const BoxConstraints(maxWidth: 512),
                   child: ListView(
                     padding: const EdgeInsets.all(16),
@@ -60,6 +64,7 @@ class SportsPageLayout extends StatelessWidget {
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
+                          // Display the widgets supplied by the calling screen
                           children: children,
                         ),
                       ),

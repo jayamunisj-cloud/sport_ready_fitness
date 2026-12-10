@@ -10,11 +10,13 @@ class CompletedSessionRepository {
   static Future<Database>? _opening;
 
   Future<Database> _database() async {
+    // Share the database connection across repository calls
     final opening = _opening ??= _open();
 
     try {
       return await opening;
     } catch (_) {
+      // Allow another attempt if opening fails
       if (identical(_opening, opening)) _opening = null;
       rethrow;
     }
@@ -42,6 +44,7 @@ class CompletedSessionRepository {
         await _createNotesTable(database);
       },
       onUpgrade: (database, oldVersion, newVersion) async {
+        // Bring older databases up to the current schema
         if (oldVersion < 2) {
           await _createNotesTable(database);
         }
@@ -56,6 +59,7 @@ class CompletedSessionRepository {
   }
 
   Future<void> _createNotesTable(Database database) async {
+    // Store one injury note per drill in each session
     await database.execute('''
       CREATE TABLE IF NOT EXISTS injury_notes (
         session_id INTEGER NOT NULL,
@@ -71,6 +75,7 @@ class CompletedSessionRepository {
     final account = TrainingAccount.requireCurrent();
     final database = await _database();
 
+    // Load sessions and notes for the active account
     final sessionRows = await database.query(
       _table,
       where: 'account_id = ?',
@@ -90,6 +95,7 @@ class CompletedSessionRepository {
 
     if (!account.isCurrent) return;
 
+    // Group each session's notes by drill name
     final notesBySession = <int, Map<String, String>>{};
     for (final row in noteRows) {
       final sessionId = row['session_id'] as int;
@@ -128,6 +134,7 @@ class CompletedSessionRepository {
       throw StateError('The signed-in account changed.');
     }
 
+    // Store the timestamp in UTC and the drill times as JSON
     final id = await database.insert(_table, {
       'sport': sport,
       'completed_at': completedAt.toUtc().toIso8601String(),
@@ -161,6 +168,7 @@ class CompletedSessionRepository {
 
     final database = await _database();
 
+    // Check session ownership and save the note in one transaction
     await database.transaction((transaction) async {
       final ownedSessions = await transaction.query(
         _table,
@@ -178,6 +186,7 @@ class CompletedSessionRepository {
         throw StateError('This session is unavailable for this account.');
       }
 
+      // Replace any existing note for the same session and drill
       await transaction.insert(
         'injury_notes',
         {

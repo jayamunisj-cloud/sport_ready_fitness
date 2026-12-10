@@ -19,6 +19,7 @@ class _InjuryJournalScreenState extends State<InjuryJournalScreen> {
   static const _lightBlue = Color(0xFFEAF2FF);
   static const _border = Color(0xFFD6E3F3);
 
+  // Track the selected body areas and note text
   final Set<String> _selectedAreas = {};
   final _noteController = TextEditingController();
 
@@ -31,6 +32,7 @@ class _InjuryJournalScreenState extends State<InjuryJournalScreen> {
   void _saveNote() {
     final text = _noteController.text.trim();
 
+    // Require a body area and a written note
     if (_selectedAreas.isEmpty || text.isEmpty) {
       final message = _selectedAreas.isEmpty
           ? 'Select at least one body area.'
@@ -43,6 +45,8 @@ class _InjuryJournalScreenState extends State<InjuryJournalScreen> {
     }
 
     FocusScope.of(context).unfocus();
+
+    // Return the selected areas and note to Training History
     Navigator.of(context).pop<String>(
       '${_selectedAreas.join(', ')}: $text',
     );
@@ -71,6 +75,7 @@ class _InjuryJournalScreenState extends State<InjuryJournalScreen> {
         icon: const Icon(Icons.add_circle),
         selectedIcon: const Icon(Icons.check_circle),
         onPressed: () {
+          // Tap again to remove a selected area
           setState(() {
             if (isSelected) {
               _selectedAreas.remove(area);
@@ -125,6 +130,7 @@ class _InjuryJournalScreenState extends State<InjuryJournalScreen> {
                         color: Color(0xFF94A3B8),
                       ),
                     ),
+                    // Position markers over the shoulders and knees
                     _bodyMarker('Right shoulder', 58, 65),
                     _bodyMarker('Left shoulder', 114, 65),
                     _bodyMarker('Right knee', 59, 137),
@@ -146,6 +152,7 @@ class _InjuryJournalScreenState extends State<InjuryJournalScreen> {
             spacing: 8,
             runSpacing: 4,
             children: [
+              // Display selected areas as chips
               for (final area in _selectedAreas)
                 Chip(
                   label: Text(area),

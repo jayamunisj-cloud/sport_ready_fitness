@@ -10,6 +10,7 @@ class TrainingPlanRepository {
   static const _table = 'training_plans';
   static const _ownedPlan = 'id = ? AND account_id = ?';
 
+  // Associate each in-memory plan with its SQLite row ID
   static final _planIds = Expando<int>('SQLite plan ID');
   static Future<Database>? _database;
 
@@ -21,6 +22,7 @@ class TrainingPlanRepository {
   }
 
   static Future<Database> getDatabase() async {
+    // Share one database opening operation across calls
     final opening = _database ??= _openDatabase();
 
     try {
@@ -54,6 +56,7 @@ class TrainingPlanRepository {
           )
         ''');
 
+        // Load the bundled catalog when creating a new database
         await _createSportsCatalog(database);
         await database.execute(
           await rootBundle.loadString('assets/sql/sports.sql'),
@@ -63,6 +66,7 @@ class TrainingPlanRepository {
         );
       },
       onUpgrade: (database, oldVersion, newVersion) async {
+        // Apply the schema changes needed by older databases
         if (oldVersion < 2) {
           await database.execute('''
             ALTER TABLE $_table
@@ -118,6 +122,7 @@ class TrainingPlanRepository {
       ORDER BY s.display_order, s.name, d.display_order, d.id
     ''');
 
+    // Group drills and their default durations by sport
     final catalog = <String, Map<String, int>>{};
 
     for (final row in rows) {
@@ -135,6 +140,7 @@ class TrainingPlanRepository {
     final account = TrainingAccount.requireCurrent();
     final database = await getDatabase();
 
+    // Retrieve plans belonging to the signed-in account
     final rows = await database.query(
       _table,
       where: 'account_id = ?',
@@ -147,6 +153,7 @@ class TrainingPlanRepository {
     final loadedPlans = <TrainingPlan>[];
     final loadedFinishedPlans = <TrainingPlan>[];
 
+    // Rebuild the plan objects and restore their completion state
     for (final row in rows) {
       final drills = jsonDecode(row['minutes_by_drill'] as String);
       final plan = TrainingPlan(
@@ -178,6 +185,7 @@ class TrainingPlanRepository {
 
     if (!account.isCurrent) return false;
 
+    // Store the practice date as text and the drill durations as JSON
     final values = <String, Object?>{
       'sport': plan.sport,
       'practice_date': plan.date.toIso8601String(),
@@ -201,6 +209,7 @@ class TrainingPlanRepository {
     final id = _planIds[editingPlan];
     if (id == null || !savedPlans.contains(editingPlan)) return false;
 
+    // Match both the plan ID and account ID when updating
     final updatedRows = await database.update(
       _table,
       values,
@@ -217,6 +226,7 @@ class TrainingPlanRepository {
       _planIds[plan] = id;
       savedPlans[index] = plan;
 
+      // Carry the completion state over to the edited plan
       if (finishedPlans.remove(previousPlan)) {
         finishedPlans.add(plan);
       }
@@ -239,6 +249,7 @@ class TrainingPlanRepository {
       throw StateError('The signed-in account changed.');
     }
 
+    // Persist the completion flag before updating the in-memory list
     final updatedRows = await database.update(
       _table,
       {'is_finished': 1},
@@ -287,6 +298,7 @@ class TrainingPlanRepository {
 
     if (!account.isCurrent) return;
 
+    // Remove the deleted plan from both in memory collections
     savedPlans.removeWhere((saved) => _planIds[saved] == id);
     finishedPlans.removeWhere((finished) => _planIds[finished] == id);
   }

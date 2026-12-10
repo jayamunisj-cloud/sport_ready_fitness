@@ -49,6 +49,7 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
     var firstDate = today;
     var lastDate = today;
 
+    // Include existing session dates in the picker range
     for (final session in completedSessions) {
       final date = DateUtils.dateOnly(session.completedAt.toLocal());
       if (date.isBefore(firstDate)) firstDate = date;
@@ -100,6 +101,7 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
 
       if (!mounted || note == null || note.trim().isEmpty) return;
 
+      // Save the note against the selected session and drill
       await _repository.saveNote(session, drillName, note);
     } catch (_) {
       if (!mounted) return;
@@ -162,6 +164,7 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
               ),
             ),
           ),
+          // Show the recorded time and note for each drill
           for (final drill in session.secondsByDrill.entries) ...[
             const Divider(height: 1, color: _border),
             ListTile(
@@ -204,6 +207,7 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
     final dates = MaterialLocalizations.of(context);
     final contentTop = MediaQuery.paddingOf(context).top + kToolbarHeight;
     final selectedDate = _selectedDate;
+    // Filter the session list by local date
     final visibleSessions = completedSessions.reversed.where(
           (session) =>
       selectedDate == null ||
@@ -279,6 +283,7 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
                     ],
                     if (completedSessions.isNotEmpty)
                       const SizedBox(height: 14),
+                    // Show a message when there are no sessions to display
                     if (visibleSessions.isEmpty)
                       Card(
                         margin: EdgeInsets.zero,
@@ -315,3 +320,4 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
     );
   }
 }
+

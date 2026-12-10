@@ -7,6 +7,9 @@ import '../view_models/training_planner_view_model.dart';
 import 'session_tracker_screen.dart';
 import 'training_plan.dart';
 
+// Show API demo controls only when enabled in debug mode
+const _showApiDemo = kDebugMode && bool.fromEnvironment('SHOW_API_DEMO');
+
 const _navy = Color(0xFF101D36);
 const _blue = Color(0xFF1763D6);
 const _darkBlue = Color(0xFF1046A2);
@@ -43,6 +46,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
   bool get _isVisible =>
       mounted && ModalRoute.of(context)?.isCurrent == true;
 
+  // Use saved drill durations when editing the same sport
   Map<String, int> get _currentDrills {
     final plan = _editingPlan;
     if (plan != null && _selectedSport == plan.sport) {
@@ -70,6 +74,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     super.dispose();
   }
 
+  // Load the sports catalog and preset drills
   Future<void> _loadCatalog() async {
     try {
       final catalog = await _repository.loadSportsCatalog();
@@ -347,6 +352,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
       );
   }
 
+  // Limit date selection to today or later
   Future<void> _pickDate() async {
     final today = DateUtils.dateOnly(DateTime.now());
     final lastDate = DateTime(today.year + 1, today.month, today.day);
@@ -361,6 +367,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
       initialDate: initialDate,
       firstDate: today,
       lastDate: lastDate,
+      //Date picker theme
       builder: (dialogContext, child) {
         final theme = _blueTheme(dialogContext);
 
@@ -390,6 +397,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     _formVersion++;
   }
 
+  // Reset drill inputs when the sport changes
   void _selectSport(String? sport) {
     if (sport == null || sport == _selectedSport) return;
 
@@ -447,6 +455,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     );
   }
 
+  // Restore the saved plan details in the form
   void _editPlan(TrainingPlan plan) {
     setState(() {
       _editingPlan = plan;
@@ -465,6 +474,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     }
   }
 
+  // Confirm the deletion before removing the plan
   Future<void> _deletePlan(TrainingPlan plan) async {
     if (_writing) return;
 
@@ -502,6 +512,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     );
   }
 
+  // Allow the tracker to open from the scheduled date
   Future<void> _openSession(TrainingPlan plan) async {
     if (_isFuturePlan(plan)) {
       final date = MaterialLocalizations.of(context).formatMediumDate(plan.date);
@@ -616,7 +627,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (kDebugMode) ...[
+        if (_showApiDemo) ...[
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(foregroundColor: _darkBlue),
             onPressed: _loadingApi || _writing ? null : _loadApiDemoPlans,
@@ -703,7 +714,7 @@ class _TrainingPlannerScreenState extends State<TrainingPlannerScreen> {
           onPressed: canSave ? _savePlan : null,
           child: Text(_editingPlan == null ? 'Save Plan' : 'Update Plan'),
         ),
-        if (kDebugMode && _editingPlan == null)
+        if (_showApiDemo && _editingPlan == null)
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(foregroundColor: _darkBlue),
             onPressed: canSave && !_loadingApi ? _saveApiDemoPlan : null,

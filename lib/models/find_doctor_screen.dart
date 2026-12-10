@@ -21,6 +21,7 @@ Future<List<Doctor>> _loadDoctors() async {
     onConfigure: (db) async {
       await db.execute('PRAGMA foreign_keys = ON');
     },
+    // Create the directory tables on first use
     onCreate: (db, version) async {
       await db.execute('''
         CREATE TABLE clinics (
@@ -40,6 +41,7 @@ Future<List<Doctor>> _loadDoctors() async {
         )
       ''');
 
+      // Load the fictional clinic and doctor records
       final clinicsSql = await rootBundle.loadString('assets/sql/clinics.sql');
       final doctorsSql = await rootBundle.loadString('assets/sql/doctors.sql');
 
@@ -48,6 +50,7 @@ Future<List<Doctor>> _loadDoctors() async {
     },
   );
 
+  // Join each doctor with their clinic details
   final rows = await db.rawQuery('''
     SELECT d.id, d.name, d.specialty, c.name AS clinic, c.city
     FROM doctors AS d
@@ -92,6 +95,7 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
     _doctorList = _loadDoctors();
   }
 
+  // Reload the directory from SQLite
   void _reloadDoctors() {
     setState(() => _doctorList = _loadDoctors());
   }
@@ -138,6 +142,7 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
                 child: Text(option, overflow: TextOverflow.ellipsis),
               ),
           ],
+          // Treat All as no filter
           onChanged: (option) {
             if (option == null) return;
             onChanged(option.isEmpty ? null : option);
@@ -197,6 +202,7 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
   }
 
   Widget _buildDirectory(List<Doctor> doctors) {
+    // Build unique filter options from the directory
     final cities = doctors.map((doctor) => doctor.city.trim()).toSet()
       ..remove('');
     final specialties = doctors
@@ -211,6 +217,7 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
     final specialty =
     specialties.contains(_selectedSpecialty) ? _selectedSpecialty : null;
 
+    // Keep profiles that match both active filters
     final matches = doctors.where((doctor) {
       return (city == null || doctor.city.trim() == city) &&
           (specialty == null || doctor.specialty.trim() == specialty);
@@ -254,6 +261,7 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
           ),
         ),
         const SizedBox(height: 16),
+        //Displaying matching doctor profiles
         if (matches.isEmpty)
           _message(
             doctors.isEmpty
@@ -311,6 +319,7 @@ class _FindDoctorScreenState extends State<FindDoctorScreen> {
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 512),
+                  // Show loading, error, or directory content
                   child: FutureBuilder<List<Doctor>>(
                     future: _doctorList,
                     builder: (context, snapshot) {
